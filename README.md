@@ -204,9 +204,9 @@ never on `Message`: the message is for people and may change.
 | ------------------ | ------ | -------------------------------------------------- |
 | `ErrBadRequest`    | 400    | `bad_request`                                      |
 | `ErrUnauthorized`  | 401    | `unauthorized`                                     |
-| `ErrForbidden`     | 403    | `plan_expired` or `plan_limit`                     |
+| `ErrForbidden`     | 403    | `plan_expired`                                     |
 | `ErrPlanExpired`   | 403    | `plan_expired`                                     |
-| `ErrPlanLimit`     | 403    | `plan_limit`                                       |
+| `ErrPlanLimit`     | 403    | `plan_limit` (deprecated, no longer sent)          |
 | `ErrNotFound`      | 404    | `not_found`                                        |
 | `ErrRateLimited`   | 429    | `rate_limited` or `quota_exceeded`                 |
 | `ErrQuotaExceeded` | 429    | `quota_exceeded`                                   |
@@ -223,8 +223,8 @@ medicine, err := client.GetMedicine(ctx, "MED-999999")
 switch {
 case errors.Is(err, oushodh.ErrNotFound):
 	medicine = nil // No medicine has that ID.
-case errors.Is(err, oushodh.ErrPlanLimit):
-	return fmt.Errorf("the medicine is beyond your plan: %w", err)
+case errors.Is(err, oushodh.ErrPlanExpired):
+	return fmt.Errorf("renew your plan: %w", err)
 case err != nil:
 	return err
 }
@@ -247,14 +247,15 @@ requests your account may make in a month. See [Rate limits](https://oushodh.dev
 
 Every route is a `GET`, so a retry is always safe.
 
-## Plan limits
+## Plans
 
-Developer reads the first 5,000 medicines and Team the first 20,000, in the order of their permanent number. Agency
-and Custom read all of them.
+Every plan reads every medicine: lists, search, lookups by ID, images and `updated_since` sync. Plans differ in
+requests a month, requests a minute per key, the number of API keys, and how many production apps the licence allows
+(Developer 1, Team up to 5, Agency unlimited, Custom as agreed in writing). The production-app limit is a licence
+term: the API does not enforce it.
 
-Lists and search leave out the medicines beyond your plan's number. A lookup by ID of such a medicine answers
-`403 plan_limit`: the client returns an error that matches `ErrPlanLimit`. An account with no active plan gets
-`403 plan_expired` (`ErrPlanExpired`) on every call.
+An account with no active plan gets `403 plan_expired` (`ErrPlanExpired`) on every call. The API no longer sends
+`403 plan_limit`. `ErrPlanLimit` stays for one release so code that names it still compiles.
 
 ## Configuration
 
