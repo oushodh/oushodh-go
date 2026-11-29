@@ -42,7 +42,6 @@ type Medicine struct {
 	Strength      *string       `json:"strength"`
 	GenericName   *string       `json:"generic_name"`
 	Manufacturer  *string       `json:"manufacturer"`
-	SourceURL     *string       `json:"source_url"`
 	LastUpdated   time.Time     `json:"last_updated"`
 	DGDAListed    bool          `json:"dgda_listed"`
 	MedicineType  *MedicineType `json:"medicine_type"`

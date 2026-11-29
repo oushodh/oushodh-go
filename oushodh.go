@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the SDK's version. It goes in the User-Agent header.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 const (
 	DefaultBaseURL    = "https://api.oushodh.dev"
@@ -205,7 +205,7 @@ func (c *Client) ImageURL(file string) string {
 	return c.baseURL + "/v1/images/" + url.PathEscape(file)
 }
 
-// GetImage returns a picture's JPEG bytes. It sends no key.
+// GetImage returns a picture's bytes (JPEG, PNG or WebP). It sends no key.
 func (c *Client) GetImage(ctx context.Context, file string) ([]byte, error) {
 	return c.get(ctx, "/v1/images/"+url.PathEscape(file), nil, false)
 }
