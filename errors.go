@@ -34,12 +34,6 @@ var (
 	ErrNetwork       = errors.New("oushodh: network error")     // no answer, including timeouts
 )
 
-// ErrPlanLimit matches code plan_limit.
-//
-// Deprecated: the API no longer sends plan_limit: every plan reads the full catalogue. ErrPlanLimit stays for
-// one release so code that names it still compiles.
-var ErrPlanLimit = errors.New("oushodh: plan limit")
-
 func (e *Error) Error() string {
 	if e.Code == "" {
 		return "oushodh: " + e.Message
@@ -63,8 +57,6 @@ func (e *Error) Is(target error) bool {
 		return e.Status == 403
 	case ErrPlanExpired:
 		return e.Code == "plan_expired"
-	case ErrPlanLimit:
-		return e.Code == "plan_limit"
 	case ErrNotFound:
 		return e.Status == 404
 	case ErrRateLimited:
