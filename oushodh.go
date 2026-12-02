@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the SDK's version. It goes in the User-Agent header.
-const Version = "0.3.0"
+const Version = "0.4.0"
 
 const (
 	DefaultBaseURL    = "https://api.oushodh.dev"
@@ -105,7 +105,7 @@ type ListParams struct {
 	Generic string
 	// Form keeps only medicines in this dosage form, such as "Tablet".
 	Form string
-	// Manufacturer keeps only medicines of this manufacturer ID (Medicine.ManufacturerID). 0 leaves it out.
+	// Manufacturer keeps only medicines of this manufacturer ID (Medicine.Manufacturer.ID). 0 leaves it out.
 	Manufacturer int
 }
 
@@ -312,7 +312,7 @@ func (c *Client) Manufacturers(ctx context.Context, params ManufacturerListParam
 	}
 }
 
-// GetManufacturer returns one manufacturer by its ID, the ID a medicine gives as ManufacturerID.
+// GetManufacturer returns one manufacturer by its ID, the ID of a medicine's Manufacturer.
 func (c *Client) GetManufacturer(ctx context.Context, id int) (*Manufacturer, error) {
 	var manufacturer Manufacturer
 

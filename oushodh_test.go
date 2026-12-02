@@ -42,8 +42,7 @@ const medicineJSON = `{
 	"dosage_form": "Tablet",
 	"strength": "500 mg",
 	"generic_name": "Paracetamol",
-	"manufacturer": null,
-	"manufacturer_id": 7,
+	"manufacturer": ` + manufacturerJSON + `,
 	"last_updated": "2026-11-09T15:27:34Z",
 	"dgda_listed": true,
 	"medicine_type": "allopathic",
@@ -152,8 +151,9 @@ func TestListMedicinesQuery(t *testing.T) {
 		t.Fatalf("medicine = %+v", m)
 	}
 
-	if m.ManufacturerID == nil || *m.ManufacturerID != 7 {
-		t.Fatalf("manufacturer_id = %v", m.ManufacturerID)
+	if m.Manufacturer == nil || m.Manufacturer.ID != 7 || m.Manufacturer.Name != "Square Pharmaceuticals PLC." ||
+		len(m.Manufacturer.Names) != 2 || m.Manufacturer.About == nil || len(m.Manufacturer.About.Paragraphs) != 2 {
+		t.Fatalf("manufacturer = %+v", m.Manufacturer)
 	}
 
 	if m.Prices.Strip == nil || m.Prices.Strip.Units == nil || *m.Prices.Strip.Units != 10 || m.Prices.Packs[0].Units != nil {
@@ -751,5 +751,18 @@ func TestGetManufacturer(t *testing.T) {
 
 	if _, err := client.GetManufacturer(context.Background(), 8); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestMedicineManufacturerNull(t *testing.T) {
+	var m Medicine
+
+	body := strings.Replace(medicineJSON, `"manufacturer": `+manufacturerJSON+`,`, `"manufacturer": null,`, 1)
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		t.Fatal(err)
+	}
+
+	if m.Manufacturer != nil || !strings.Contains(body, `"manufacturer": null`) {
+		t.Fatalf("manufacturer = %+v", m.Manufacturer)
 	}
 }

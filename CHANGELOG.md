@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 (2 Dec, 2026)
+
+- **Breaking:** `Medicine.Manufacturer` is now a `*Manufacturer` (the object `GetManufacturer` returns), or nil when a medicine has no manufacturer. Read `Manufacturer.Name` instead of the string. API spec 1.2.0.
+- **Breaking:** Removed `Medicine.ManufacturerID`. Read `Manufacturer.ID`.
+
 ## 0.3.0 (2 Dec, 2026)
 
 - Added `LookupMedicines`: up to 100 medicines by ID in one call (`POST /v1/medicines/lookup`). Each ref counts as one request. A ref that names no medicine has a nil `Medicine` and an `Error` with the code `not_found` or `ambiguous`.
