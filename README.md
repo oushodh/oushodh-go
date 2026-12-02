@@ -98,7 +98,7 @@ and its `Monograph`.
 
 `ListParams` has `Limit`, `Cursor`, `UpdatedSince`, `Q`, `Generic`, `Form` and `Manufacturer`. A zero value leaves the
 option out. `Generic` lists the medicines with that generic name, `Form` those in one dosage form, and `Manufacturer`
-those of one manufacturer ID (`Medicine.ManufacturerID`). `Search` takes a
+those of one manufacturer ID (`Medicine.Manufacturer.ID`). `Search` takes a
 `limit` of 1 to 50, or `0` for the default of 20.
 
 A value no source gives is `null` in the API and `nil` in Go: such fields are pointers. Each model has an `Extra` map
@@ -173,7 +173,7 @@ for _, item := range result.Items {
 
 `ListManufacturers` returns one page of manufacturers that have at least one medicine, in ID order. Its
 `ManufacturerListParams` are `Limit` (1 to 500, 100 by default), `Cursor` and `UpdatedSince`. `Manufacturers` pages to
-the end, as `Medicines` does. `GetManufacturer` takes the ID a medicine gives as `ManufacturerID`, and returns
+the end, as `Medicines` does. `GetManufacturer` takes the ID of a medicine's `Manufacturer`, and returns
 `ErrNotFound` when there is none.
 
 ```go

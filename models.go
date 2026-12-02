@@ -22,30 +22,29 @@ const (
 //
 // Extra holds the fields the API adds after this version of the SDK, by name.
 type Medicine struct {
-	ID             string        `json:"id"`
-	UUID           string        `json:"uuid"`
-	Brand          string        `json:"brand"`
-	Category       *string       `json:"category"`
-	ProductName    string        `json:"product_name"`
-	ProductImage   *string       `json:"product_image"`
-	Images         []string      `json:"images"`
-	Unit           *string       `json:"unit"`
-	Size           *string       `json:"size"`
-	Price          *float64      `json:"price"`
-	PricePer       *string       `json:"price_per"`
-	PriceSource    *string       `json:"price_source"`
-	UnitPrices     []UnitPrice   `json:"unit_prices"`
-	Prices         Prices        `json:"prices"`
-	DescriptionEN  *string       `json:"description_en"`
-	DescriptionBN  *string       `json:"description_bn"`
-	DosageForm     *string       `json:"dosage_form"`
-	Strength       *string       `json:"strength"`
-	GenericName    *string       `json:"generic_name"`
-	Manufacturer   *string       `json:"manufacturer"`
-	ManufacturerID *int          `json:"manufacturer_id"`
-	LastUpdated    time.Time     `json:"last_updated"`
-	DGDAListed     bool          `json:"dgda_listed"`
-	MedicineType   *MedicineType `json:"medicine_type"`
+	ID            string        `json:"id"`
+	UUID          string        `json:"uuid"`
+	Brand         string        `json:"brand"`
+	Category      *string       `json:"category"`
+	ProductName   string        `json:"product_name"`
+	ProductImage  *string       `json:"product_image"`
+	Images        []string      `json:"images"`
+	Unit          *string       `json:"unit"`
+	Size          *string       `json:"size"`
+	Price         *float64      `json:"price"`
+	PricePer      *string       `json:"price_per"`
+	PriceSource   *string       `json:"price_source"`
+	UnitPrices    []UnitPrice   `json:"unit_prices"`
+	Prices        Prices        `json:"prices"`
+	DescriptionEN *string       `json:"description_en"`
+	DescriptionBN *string       `json:"description_bn"`
+	DosageForm    *string       `json:"dosage_form"`
+	Strength      *string       `json:"strength"`
+	GenericName   *string       `json:"generic_name"`
+	Manufacturer  *Manufacturer `json:"manufacturer"`
+	LastUpdated   time.Time     `json:"last_updated"`
+	DGDAListed    bool          `json:"dgda_listed"`
+	MedicineType  *MedicineType `json:"medicine_type"`
 
 	Extra map[string]json.RawMessage `json:"-"`
 }
