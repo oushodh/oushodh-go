@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (2 Dec, 2026)
+
+- Added `LookupMedicines`: up to 100 medicines by ID in one call (`POST /v1/medicines/lookup`). Each ref counts as one request. A ref that names no medicine has a nil `Medicine` and an `Error` with the code `not_found` or `ambiguous`.
+- Added `ListManufacturers`, `Manufacturers` (an `iter.Seq2` that pages to the end) and `GetManufacturer`, with the models `Manufacturer`, `ManufacturerName`, `ManufacturerAbout` and `ManufacturerPage`.
+- Added `Medicine.ManufacturerID`.
+- `ListParams` gains `Generic`, `Form` and `Manufacturer`, sent only when set.
+- Removed `ErrPlanLimit`. The API no longer sends `plan_limit`; the code now reads as any unknown code.
+
 ## 0.2.0 (29 Nov, 2026)
 
 - Removed `Medicine.SourceURL`. The API no longer sends `source_url`, the page a record was read from.

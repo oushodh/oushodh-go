@@ -84,6 +84,10 @@ func main() {
 | `Medicines(ctx, params)`       | `GET /v1/medicines`, each page | `iter.Seq2[Medicine, error]` |
 | `Search(ctx, q, limit)`        | `GET /v1/medicines/search`     | `*SearchResult`              |
 | `GetMedicine(ctx, ref)`        | `GET /v1/medicines/{ref}`      | `*MedicineDetail`            |
+| `LookupMedicines(ctx, refs)`   | `POST /v1/medicines/lookup`    | `*LookupResult`              |
+| `ListManufacturers(ctx, params)` | `GET /v1/manufacturers`      | `*ManufacturerPage`          |
+| `Manufacturers(ctx, params)`   | `GET /v1/manufacturers`, each page | `iter.Seq2[Manufacturer, error]` |
+| `GetManufacturer(ctx, id)`     | `GET /v1/manufacturers/{id}`   | `*Manufacturer`              |
 | `ImageURL(file)`               | none                           | the picture's address        |
 | `GetImage(ctx, file)`          | `GET /v1/images/{file}`        | the picture's bytes          |
 
@@ -92,7 +96,9 @@ func main() {
 `GetMedicine` takes an ID in any profile, an old ID or a UUID. The answer always carries the medicine's current ID,
 and its `Monograph`.
 
-`ListParams` has `Limit`, `Cursor`, `UpdatedSince` and `Q`. A zero value leaves the option out. `Search` takes a
+`ListParams` has `Limit`, `Cursor`, `UpdatedSince`, `Q`, `Generic`, `Form` and `Manufacturer`. A zero value leaves the
+option out. `Generic` lists the medicines with that generic name, `Form` those in one dosage form, and `Manufacturer`
+those of one manufacturer ID (`Medicine.ManufacturerID`). `Search` takes a
 `limit` of 1 to 50, or `0` for the default of 20.
 
 A value no source gives is `null` in the API and `nil` in Go: such fields are pointers. Each model has an `Extra` map
@@ -139,6 +145,51 @@ for medicine, err := range client.Medicines(ctx, oushodh.ListParams{Limit: 500})
 ```
 
 Search has no cursor. To page through every match, use `Medicines` with `Q`.
+
+## Looking up many medicines
+
+`LookupMedicines` takes 1 to 100 IDs (any profile, old IDs or UUIDs) and returns one item per ref, in the order sent.
+The API answers `400` for an empty list or more than 100 refs. Each ref counts as one request against your minute and
+month. The items leave out the monograph; use `GetMedicine` for that.
+
+```go
+result, err := client.LookupMedicines(ctx, []string{"MED-012933", "MED-999999"})
+
+if err != nil {
+	return err
+}
+
+for _, item := range result.Items {
+	if item.Medicine == nil {
+		fmt.Println(item.Ref, item.Error.Code) // "not_found", or "ambiguous": send the UUID
+		continue
+	}
+
+	fmt.Println(item.Ref, item.Medicine.ProductName)
+}
+```
+
+## Manufacturers
+
+`ListManufacturers` returns one page of manufacturers that have at least one medicine, in ID order. Its
+`ManufacturerListParams` are `Limit` (1 to 500, 100 by default), `Cursor` and `UpdatedSince`. `Manufacturers` pages to
+the end, as `Medicines` does. `GetManufacturer` takes the ID a medicine gives as `ManufacturerID`, and returns
+`ErrNotFound` when there is none.
+
+```go
+for manufacturer, err := range client.Manufacturers(ctx, oushodh.ManufacturerListParams{Limit: 500}) {
+	if err != nil {
+		return err
+	}
+
+	fmt.Println(manufacturer.ID, manufacturer.Name, manufacturer.Medicines)
+}
+
+manufacturer, err := client.GetManufacturer(ctx, 7)
+```
+
+`Name` is the DGDA register spelling. `Names` lists divisions and other spellings (`Role` is `division` or `name`).
+`About` is a short profile, or `nil`; `About.Reviewed` is `false` while no person has checked the text.
 
 ## Keeping a copy in sync
 
@@ -208,7 +259,6 @@ never on `Message`: the message is for people and may change.
 | `ErrUnauthorized`  | 401    | `unauthorized`                                     |
 | `ErrForbidden`     | 403    | `plan_expired`                                     |
 | `ErrPlanExpired`   | 403    | `plan_expired`                                     |
-| `ErrPlanLimit`     | 403    | `plan_limit` (deprecated, no longer sent)          |
 | `ErrNotFound`      | 404    | `not_found`                                        |
 | `ErrRateLimited`   | 429    | `rate_limited` or `quota_exceeded`                 |
 | `ErrQuotaExceeded` | 429    | `quota_exceeded`                                   |
@@ -250,7 +300,7 @@ whole account. On a plan, a test app's keys run at 10 a minute and share 5,000 r
 - The client never retries a `400`, `401`, `403` or `404`: the same request gets the same answer.
 - It stops waiting when the context is done.
 
-Every route is a `GET`, so a retry is always safe.
+Every route reads data (`LookupMedicines` is a `POST` that only reads), so a retry is always safe.
 
 ## Plans
 
@@ -260,8 +310,7 @@ requests a month, requests a minute per key, the number of API keys, and how man
 term: the API does not enforce it.
 
 A `403 plan_expired` (`ErrPlanExpired`) means the account's plan has ended, or a production app's key has no plan: the
-free tier runs test apps only. The API no longer sends `403 plan_limit`. `ErrPlanLimit` stays for one release so code
-that names it still compiles.
+free tier runs test apps only. The API no longer sends `403 plan_limit`.
 
 ## Configuration
 

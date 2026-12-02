@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the SDK's version. It goes in the User-Agent header.
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 const (
 	DefaultBaseURL    = "https://api.oushodh.dev"
@@ -101,6 +101,22 @@ type ListParams struct {
 	UpdatedSince time.Time
 	// Q keeps only medicines whose brand, generic or manufacturer starts with these words, or whose ID matches.
 	Q string
+	// Generic keeps only medicines with this generic name.
+	Generic string
+	// Form keeps only medicines in this dosage form, such as "Tablet".
+	Form string
+	// Manufacturer keeps only medicines of this manufacturer ID (Medicine.ManufacturerID). 0 leaves it out.
+	Manufacturer int
+}
+
+// ManufacturerListParams are the options of ListManufacturers and Manufacturers. A zero value leaves the option out.
+type ManufacturerListParams struct {
+	// Limit is the manufacturers on one page, 1 to 500. The API's default is 100.
+	Limit int
+	// Cursor is the Next value of the page before. Manufacturers starts from it.
+	Cursor string
+	// UpdatedSince keeps only manufacturers changed at or after this time, oldest change first.
+	UpdatedSince time.Time
 }
 
 // Meta returns the account the key belongs to. Use it to check that a key works.
@@ -132,6 +148,18 @@ func (c *Client) ListMedicines(ctx context.Context, params ListParams) (*Page, e
 
 	if params.Q != "" {
 		query.Set("q", params.Q)
+	}
+
+	if params.Generic != "" {
+		query.Set("generic", params.Generic)
+	}
+
+	if params.Form != "" {
+		query.Set("form", params.Form)
+	}
+
+	if params.Manufacturer > 0 {
+		query.Set("manufacturer", strconv.Itoa(params.Manufacturer))
 	}
 
 	var page Page
@@ -200,6 +228,101 @@ func (c *Client) GetMedicine(ctx context.Context, ref string) (*MedicineDetail, 
 	return &detail, nil
 }
 
+// LookupMedicines returns up to 100 medicines by ID in one call: IDs in any profile, old IDs or UUIDs. Items keep
+// the order of refs. A ref that names no medicine has a nil Medicine and an Error. Each ref counts as one request
+// against your minute and month. The answer leaves out the monograph; use GetMedicine for that.
+func (c *Client) LookupMedicines(ctx context.Context, refs []string) (*LookupResult, error) {
+	payload, err := json.Marshal(struct {
+		Refs []string `json:"refs"`
+	}{refs})
+
+	if err != nil {
+		return nil, err
+	}
+
+	// A nil slice would marshal to null; send an empty list so the API answers 400.
+	if refs == nil {
+		payload = []byte(`{"refs":[]}`)
+	}
+
+	body, err := c.do(ctx, http.MethodPost, "/v1/medicines/lookup", nil, payload, true)
+
+	if err != nil {
+		return nil, err
+	}
+
+	var result LookupResult
+
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("oushodh: the answer is not the JSON expected: %w", err)
+	}
+
+	return &result, nil
+}
+
+// ListManufacturers returns one page of manufacturers that have at least one medicine, in ID order.
+func (c *Client) ListManufacturers(ctx context.Context, params ManufacturerListParams) (*ManufacturerPage, error) {
+	query := url.Values{}
+
+	if params.Limit > 0 {
+		query.Set("limit", strconv.Itoa(params.Limit))
+	}
+
+	if params.Cursor != "" {
+		query.Set("cursor", params.Cursor)
+	}
+
+	if !params.UpdatedSince.IsZero() {
+		query.Set("updated_since", params.UpdatedSince.UTC().Format("2006-01-02T15:04:05Z"))
+	}
+
+	var page ManufacturerPage
+
+	if err := c.getJSON(ctx, "/v1/manufacturers", query, &page); err != nil {
+		return nil, err
+	}
+
+	return &page, nil
+}
+
+// Manufacturers returns every manufacturer, page after page to the end. It stops at the first error and yields it.
+func (c *Client) Manufacturers(ctx context.Context, params ManufacturerListParams) iter.Seq2[Manufacturer, error] {
+	return func(yield func(Manufacturer, error) bool) {
+		for {
+			page, err := c.ListManufacturers(ctx, params)
+
+			if err != nil {
+				yield(Manufacturer{}, err)
+
+				return
+			}
+
+			for _, manufacturer := range page.Items {
+				if !yield(manufacturer, nil) {
+					return
+				}
+			}
+
+			if page.Next == nil {
+				return
+			}
+
+			params.Cursor = *page.Next
+		}
+	}
+}
+
+// GetManufacturer returns one manufacturer by its ID, the ID a medicine gives as ManufacturerID.
+func (c *Client) GetManufacturer(ctx context.Context, id int) (*Manufacturer, error) {
+	var manufacturer Manufacturer
+
+	if err := c.getJSON(ctx, "/v1/manufacturers/"+strconv.Itoa(id), nil, &manufacturer); err != nil {
+		return nil, err
+	}
+
+	return &manufacturer, nil
+}
+
 // ImageURL returns the address of a picture, as product_image gives it. It needs no key.
 func (c *Client) ImageURL(file string) string {
 	return c.baseURL + "/v1/images/" + url.PathEscape(file)
@@ -207,11 +330,11 @@ func (c *Client) ImageURL(file string) string {
 
 // GetImage returns a picture's bytes (JPEG, PNG or WebP). It sends no key.
 func (c *Client) GetImage(ctx context.Context, file string) ([]byte, error) {
-	return c.get(ctx, "/v1/images/"+url.PathEscape(file), nil, false)
+	return c.do(ctx, http.MethodGet, "/v1/images/"+url.PathEscape(file), nil, nil, false)
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, query url.Values, v any) error {
-	body, err := c.get(ctx, path, query, true)
+	body, err := c.do(ctx, http.MethodGet, path, query, nil, true)
 
 	if err != nil {
 		return err
@@ -224,7 +347,7 @@ func (c *Client) getJSON(ctx context.Context, path string, query url.Values, v a
 	return nil
 }
 
-func (c *Client) get(ctx context.Context, path string, query url.Values, auth bool) ([]byte, error) {
+func (c *Client) do(ctx context.Context, method, path string, query url.Values, payload []byte, auth bool) ([]byte, error) {
 	target := c.baseURL + path
 
 	if len(query) > 0 {
@@ -238,7 +361,7 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, auth bo
 		Timeout:    c.timeout,
 		MaxRetries: c.maxRetries,
 	}
-	body, err := t.Get(ctx, target, auth)
+	body, err := t.Do(ctx, method, target, payload, auth)
 
 	var e *transport.Error
 

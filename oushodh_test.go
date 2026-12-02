@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,6 +43,7 @@ const medicineJSON = `{
 	"strength": "500 mg",
 	"generic_name": "Paracetamol",
 	"manufacturer": null,
+	"manufacturer_id": 7,
 	"last_updated": "2026-11-09T15:27:34Z",
 	"dgda_listed": true,
 	"medicine_type": "allopathic",
@@ -148,6 +150,10 @@ func TestListMedicinesQuery(t *testing.T) {
 
 	if m.ID != "MED-012933" || m.Price == nil || *m.Price != 12.5 || m.MedicineType == nil || *m.MedicineType != Allopathic {
 		t.Fatalf("medicine = %+v", m)
+	}
+
+	if m.ManufacturerID == nil || *m.ManufacturerID != 7 {
+		t.Fatalf("manufacturer_id = %v", m.ManufacturerID)
 	}
 
 	if m.Prices.Strip == nil || m.Prices.Strip.Units == nil || *m.Prices.Strip.Units != 10 || m.Prices.Packs[0].Units != nil {
@@ -334,12 +340,12 @@ func TestErrorFamilies(t *testing.T) {
 		{400, "bad_request", []error{ErrBadRequest}},
 		{401, "unauthorized", []error{ErrUnauthorized}},
 		{403, "plan_expired", []error{ErrForbidden, ErrPlanExpired}},
-		{403, "plan_limit", []error{ErrForbidden, ErrPlanLimit}},
+		{403, "plan_limit", []error{ErrForbidden}},
 		{404, "not_found", []error{ErrNotFound}},
 		{429, "quota_exceeded", []error{ErrRateLimited, ErrQuotaExceeded}},
 		{500, "internal", []error{ErrServer}},
 	}
-	all := []error{ErrBadRequest, ErrUnauthorized, ErrForbidden, ErrPlanExpired, ErrPlanLimit, ErrNotFound,
+	all := []error{ErrBadRequest, ErrUnauthorized, ErrForbidden, ErrPlanExpired, ErrNotFound,
 		ErrRateLimited, ErrQuotaExceeded, ErrServer, ErrNetwork}
 
 	for _, tc := range cases {
@@ -565,6 +571,185 @@ func TestBadJSONIsAnError(t *testing.T) {
 	var syntax *json.SyntaxError
 
 	if !errors.As(err, &syntax) || errors.Is(err, ErrNetwork) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestListMedicinesFiltersOnlyWhenSet(t *testing.T) {
+	var query string
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+
+		fmt.Fprint(w, `{"items":[],"next":null,"total":0}`)
+	})
+
+	if _, err := client.ListMedicines(context.Background(), ListParams{Generic: "Paracetamol", Form: "Tablet", Manufacturer: 7}); err != nil {
+		t.Fatal(err)
+	}
+
+	if query != "form=Tablet&generic=Paracetamol&manufacturer=7" {
+		t.Fatalf("query = %q", query)
+	}
+
+	if _, err := client.ListMedicines(context.Background(), ListParams{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if query != "" {
+		t.Fatalf("query = %q, want none", query)
+	}
+}
+
+func TestLookupMedicines(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/medicines/lookup" ||
+			r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Authorization") != "Bearer "+testKey ||
+			string(body) != `{"refs":["MED-012933","MED-999999"]}` {
+			t.Errorf("request = %s %s %s %q", r.Method, r.URL.Path, r.Header.Get("Content-Type"), body)
+		}
+
+		fmt.Fprintf(w, `{"items":[{"ref":"MED-012933","medicine":%s},`+
+			`{"ref":"MED-999999","medicine":null,"error":{"code":"not_found","message":"No medicine has this ID."}}]}`, medicineJSON)
+	})
+
+	result, err := client.LookupMedicines(context.Background(), []string{"MED-012933", "MED-999999"})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(result.Items) != 2 {
+		t.Fatalf("items = %+v", result.Items)
+	}
+
+	found, missing := result.Items[0], result.Items[1]
+
+	if found.Ref != "MED-012933" || found.Medicine == nil || found.Medicine.ID != "MED-012933" || found.Error != nil {
+		t.Fatalf("found = %+v", found)
+	}
+
+	if missing.Medicine != nil || missing.Error == nil || missing.Error.Code != "not_found" {
+		t.Fatalf("missing = %+v", missing)
+	}
+}
+
+func TestLookupMedicinesRetriesLikeAGet(t *testing.T) {
+	var calls atomic.Int32
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+
+		if calls.Add(1) == 1 {
+			writeError(w, 500, "internal")
+
+			return
+		}
+
+		if string(body) != `{"refs":["a"]}` {
+			t.Errorf("retry body = %q", body)
+		}
+
+		fmt.Fprint(w, `{"items":[{"ref":"a","medicine":null,"error":{"code":"ambiguous","message":"m"}}]}`)
+	})
+
+	result, err := client.LookupMedicines(context.Background(), []string{"a"})
+
+	if err != nil || calls.Load() != 2 || result.Items[0].Error.Code != "ambiguous" {
+		t.Fatalf("calls = %d, result = %+v, err = %v", calls.Load(), result, err)
+	}
+}
+
+const manufacturerJSON = `{
+	"id": 7,
+	"name": "Square Pharmaceuticals PLC.",
+	"names": [{"name": "Square Pharma", "role": "name"}, {"name": "Square Herbal", "role": "division"}],
+	"dgda_listed": true,
+	"address": "Dhaka",
+	"licence": null,
+	"licence_bio": null,
+	"licence_non_bio": "L-1",
+	"licence_valid_until": "31 Dec, 2027",
+	"dgda_status": "Active",
+	"medicine_type": "allopathic",
+	"website": "https://www.example.com",
+	"about": {"paragraphs": ["One.", "Two."], "reviewed": false},
+	"medicines": 120,
+	"updated_at": "2026-11-09T15:27:34Z"
+}`
+
+func TestListManufacturersAndPaging(t *testing.T) {
+	var queries []string
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+
+		if r.URL.Path != "/v1/manufacturers" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+
+		if r.URL.Query().Get("cursor") == "" {
+			fmt.Fprintf(w, `{"items":[%s],"next":"p2","total":2}`, manufacturerJSON)
+
+			return
+		}
+
+		fmt.Fprint(w, `{"items":[{"id":8,"name":"B","names":[],"about":null,"updated_at":"2026-11-09T15:27:34Z"}],"next":null,"total":2}`)
+	})
+
+	since := time.Date(2026, 11, 8, 9, 30, 0, 0, time.UTC)
+	page, err := client.ListManufacturers(context.Background(), ManufacturerListParams{Limit: 1, UpdatedSince: since})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := page.Items[0]
+
+	if queries[0] != "limit=1&updated_since=2026-11-08T09%3A30%3A00Z" || page.Total != 2 || page.Next == nil || *page.Next != "p2" {
+		t.Fatalf("query = %q, page = %+v", queries[0], page)
+	}
+
+	if m.ID != 7 || m.Names[1].Role != "division" || m.LicenceNonBio == nil || *m.LicenceNonBio != "L-1" || m.Licence != nil ||
+		m.About == nil || m.About.Reviewed || len(m.About.Paragraphs) != 2 || m.Medicines != 120 || m.UpdatedAt.Year() != 2026 {
+		t.Fatalf("manufacturer = %+v", m)
+	}
+
+	var ids []int
+
+	for manufacturer, err := range client.Manufacturers(context.Background(), ManufacturerListParams{Limit: 1}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		ids = append(ids, manufacturer.ID)
+	}
+
+	if len(ids) != 2 || ids[0] != 7 || ids[1] != 8 {
+		t.Fatalf("ids = %v", ids)
+	}
+}
+
+func TestGetManufacturer(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/manufacturers/7" {
+			fmt.Fprint(w, manufacturerJSON)
+
+			return
+		}
+
+		writeError(w, 404, "not_found")
+	})
+
+	m, err := client.GetManufacturer(context.Background(), 7)
+
+	if err != nil || m.Name != "Square Pharmaceuticals PLC." || m.Website == nil {
+		t.Fatalf("m = %+v, err = %v", m, err)
+	}
+
+	if _, err := client.GetManufacturer(context.Background(), 8); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
 }

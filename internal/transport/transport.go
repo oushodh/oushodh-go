@@ -3,6 +3,7 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,7 @@ import (
 	"time"
 )
 
-// Transport sends GET requests with the key, the User-Agent and the timeout, and retries them.
+// Transport sends requests with the key, the User-Agent and the timeout, and retries them.
 type Transport struct {
 	HTTP       *http.Client
 	APIKey     string
@@ -35,13 +36,13 @@ func (e *Error) Error() string {
 	return e.Message
 }
 
-// Get sends a GET to target until it succeeds, a retry is not allowed, or ctx is done.
-func (t *Transport) Get(ctx context.Context, target string, auth bool) ([]byte, error) {
+// Do sends method to target until it succeeds, a retry is not allowed, or ctx is done. A non-nil body is sent as JSON.
+func (t *Transport) Do(ctx context.Context, method, target string, body []byte, auth bool) ([]byte, error) {
 	for attempt := 0; ; attempt++ {
-		body, err := t.send(ctx, target, auth)
+		answer, err := t.send(ctx, method, target, body, auth)
 
 		if err == nil {
-			return body, nil
+			return answer, nil
 		}
 
 		delay, retry := t.delay(err, attempt)
@@ -62,7 +63,7 @@ func (t *Transport) Get(ctx context.Context, target string, auth bool) ([]byte, 
 	}
 }
 
-func (t *Transport) send(ctx context.Context, target string, auth bool) ([]byte, error) {
+func (t *Transport) send(ctx context.Context, method, target string, payload []byte, auth bool) ([]byte, error) {
 	if t.Timeout > 0 {
 		var cancel context.CancelFunc
 
@@ -70,13 +71,23 @@ func (t *Transport) send(ctx context.Context, target string, auth bool) ([]byte,
 		defer cancel()
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	var reader io.Reader
+
+	if payload != nil {
+		reader = bytes.NewReader(payload)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, target, reader)
 
 	if err != nil {
 		return nil, &Error{Message: err.Error(), Err: err}
 	}
 
 	req.Header.Set("User-Agent", t.UserAgent)
+
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	if auth {
 		req.Header.Set("Authorization", "Bearer "+t.APIKey)
