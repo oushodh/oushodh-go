@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `SearchByBarcode` for exact GTIN lookup with paging and manufacturer expansion.
+
 ## 0.4.0 (2 Dec, 2026)
 
 - **Breaking:** `Medicine.Manufacturer` is now a `*Manufacturer` (the object `GetManufacturer` returns), or nil when a medicine has no manufacturer. Read `Manufacturer.Name` instead of the string. API spec 1.2.0.

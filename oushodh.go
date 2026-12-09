@@ -216,6 +216,35 @@ func (c *Client) Search(ctx context.Context, q string, limit int) (*SearchResult
 	return &result, nil
 }
 
+// BarcodeSearchParams are the optional exact barcode search parameters.
+type BarcodeSearchParams struct {
+	Limit  int
+	Offset int
+	Expand string
+}
+
+// SearchByBarcode finds exact GTIN matches. The API validates the check digit and returns reviewed package matches only.
+func (c *Client) SearchByBarcode(ctx context.Context, code string, params BarcodeSearchParams) (*SearchResult, error) {
+	query := url.Values{"code": {code}}
+
+	if params.Limit > 0 {
+		query.Set("limit", strconv.Itoa(params.Limit))
+	}
+	if params.Offset > 0 {
+		query.Set("offset", strconv.Itoa(params.Offset))
+	}
+	if params.Expand != "" {
+		query.Set("expand", params.Expand)
+	}
+
+	var result SearchResult
+	if err := c.getJSON(ctx, "/v1/medicines/barcode", query, &result); err != nil {
+		return nil, err
+	}
+
+	return &result, nil
+}
+
 // GetMedicine returns one medicine by its ID in any profile, an old ID, or its UUID. The answer always
 // carries the medicine's current ID.
 func (c *Client) GetMedicine(ctx context.Context, ref string) (*MedicineDetail, error) {

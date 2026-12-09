@@ -104,6 +104,16 @@ those of one manufacturer ID (`Medicine.Manufacturer.ID`). `Search` takes a
 A value no source gives is `null` in the API and `nil` in Go: such fields are pointers. Each model has an `Extra` map
 that holds fields the API adds later, by name, as raw JSON. A client is safe to use from many goroutines.
 
+## Search by barcode
+
+Use `SearchByBarcode` for exact GTIN lookup. Pass the digits as a string to preserve leading zeroes. The API validates the check digit and returns reviewed package matches only. `limit` is 1 to 50 (default 20), `offset` defaults to 0, and `expand` may be `manufacturer`.
+
+```go
+result, err := client.SearchByBarcode(ctx, "036000291452", oushodh.BarcodeSearchParams{Limit: 5, Offset: 10, Expand: "manufacturer"})
+```
+
+The result uses the same `items` and `total` shape as medicine search. A match identifies a product/package; it does not verify a particular pack's authenticity, batch, or expiry.
+
 ## Paging
 
 `ListMedicines` returns one page: `Items`, `Next` and `Total`. Pass `*Next` back as `Cursor` for the next page. `Next`
