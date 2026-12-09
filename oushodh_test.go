@@ -257,6 +257,25 @@ func TestSearchQuery(t *testing.T) {
 	}
 }
 
+func TestSearchByBarcodeQuery(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/medicines/barcode" || r.URL.RawQuery != "code=036000291452&expand=manufacturer&limit=5&offset=10" {
+			t.Errorf("url = %s?%s", r.URL.Path, r.URL.RawQuery)
+		}
+		fmt.Fprintf(w, `{"items":[%s],"total":1}`, medicineJSON)
+	})
+
+	result, err := client.SearchByBarcode(context.Background(), "036000291452", BarcodeSearchParams{
+		Limit: 5, Offset: 10, Expand: "manufacturer",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Total != 1 || result.Items[0].Brand != "Napa" {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
 func TestGetMedicineEscapesRefAndReadsMonograph(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.EscapedPath() != "/v1/medicines/a%2Fb%20c" {
