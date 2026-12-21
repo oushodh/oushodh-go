@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (21 Dec, 2026)
 
 - Added `SearchWith` and `SearchParams`: `Offset` pages through the matches, and `Form`, `Manufacturer`, `Type` and `DGDAListed` filter them. `Search` is unchanged.
 - `ListParams` gains `Type` and `DGDAListed`, sent only when set.
