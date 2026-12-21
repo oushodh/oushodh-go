@@ -359,13 +359,20 @@ func TestErrorFamilies(t *testing.T) {
 		{400, "bad_request", []error{ErrBadRequest}},
 		{401, "unauthorized", []error{ErrUnauthorized}},
 		{403, "plan_expired", []error{ErrForbidden, ErrPlanExpired}},
+		{403, "plan_required", []error{ErrForbidden, ErrPlanRequired}},
 		{403, "plan_limit", []error{ErrForbidden}},
+		{400, "invalid_cursor", []error{ErrBadRequest, ErrInvalidCursor}},
+		{413, "body_too_large", []error{ErrBodyTooLarge}},
+		{429, "daily_page_limit", []error{ErrRateLimited, ErrDailyLimit}},
+		{429, "sweep_paused", []error{ErrRateLimited, ErrDailyLimit}},
+		{429, "daily_limit", []error{ErrRateLimited, ErrDailyLimit}},
+		{503, "busy", []error{ErrServer, ErrBusy}},
 		{404, "not_found", []error{ErrNotFound}},
 		{429, "quota_exceeded", []error{ErrRateLimited, ErrQuotaExceeded}},
 		{500, "internal", []error{ErrServer}},
 	}
-	all := []error{ErrBadRequest, ErrUnauthorized, ErrForbidden, ErrPlanExpired, ErrNotFound,
-		ErrRateLimited, ErrQuotaExceeded, ErrServer, ErrNetwork}
+	all := []error{ErrBadRequest, ErrInvalidCursor, ErrUnauthorized, ErrForbidden, ErrPlanRequired, ErrPlanExpired,
+		ErrNotFound, ErrBodyTooLarge, ErrRateLimited, ErrQuotaExceeded, ErrDailyLimit, ErrServer, ErrBusy, ErrNetwork}
 
 	for _, tc := range cases {
 		t.Run(tc.code, func(t *testing.T) {
@@ -454,6 +461,28 @@ func TestQuotaExceededReturnsAtOnce(t *testing.T) {
 
 	if !errors.As(err, &e) || e.RetryAfter != 24*time.Hour || calls.Load() != 1 {
 		t.Fatalf("err = %#v, calls = %d", err, calls.Load())
+	}
+}
+
+func TestDailyCodesReturnAtOnce(t *testing.T) {
+	for _, code := range []string{"daily_page_limit", "sweep_paused", "daily_limit"} {
+		t.Run(code, func(t *testing.T) {
+			var calls atomic.Int32
+
+			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Retry-After", "40000")
+				writeError(w, 429, code)
+			})
+
+			_, err := client.Meta(context.Background())
+
+			var e *Error
+
+			if !errors.As(err, &e) || e.RetryAfter != 40000*time.Second || calls.Load() != 1 {
+				t.Fatalf("err = %#v, calls = %d", err, calls.Load())
+			}
+		})
 	}
 }
 

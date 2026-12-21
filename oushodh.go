@@ -92,7 +92,7 @@ func NewClient(opts ...Option) (*Client, error) {
 
 // ListParams are the options of ListMedicines and Medicines. A zero value leaves the option out.
 type ListParams struct {
-	// Limit is the medicines on one page, 1 to 500. The API's default is 100.
+	// Limit is the medicines on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
 	Limit int
 	// Cursor is the Next value of the page before. Medicines starts from it.
 	Cursor string
@@ -111,7 +111,7 @@ type ListParams struct {
 
 // ManufacturerListParams are the options of ListManufacturers and Manufacturers. A zero value leaves the option out.
 type ManufacturerListParams struct {
-	// Limit is the manufacturers on one page, 1 to 500. The API's default is 100.
+	// Limit is the manufacturers on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
 	Limit int
 	// Cursor is the Next value of the page before. Manufacturers starts from it.
 	Cursor string
@@ -198,8 +198,8 @@ func (c *Client) Medicines(ctx context.Context, params ListParams) iter.Seq2[Med
 	}
 }
 
-// Search returns the best matches for a person typing a name, best match first. limit is 1 to 50; 0 leaves
-// it to the API's default of 20.
+// Search returns the best matches for a person typing a name, best match first. limit is 1 to 10; 0 leaves
+// it to the API's default of 10.
 func (c *Client) Search(ctx context.Context, q string, limit int) (*SearchResult, error) {
 	query := url.Values{"q": {q}}
 
@@ -257,7 +257,7 @@ func (c *Client) GetMedicine(ctx context.Context, ref string) (*MedicineDetail, 
 	return &detail, nil
 }
 
-// LookupMedicines returns up to 100 medicines by ID in one call: IDs in any profile, old IDs or UUIDs. Items keep
+// LookupMedicines returns up to 10 medicines by ID in one call: IDs in any profile, old IDs or UUIDs. Items keep
 // the order of refs. A ref that names no medicine has a nil Medicine and an Error. Each ref counts as one request
 // against your minute and month. The answer leaves out the monograph; use GetMedicine for that.
 func (c *Client) LookupMedicines(ctx context.Context, refs []string) (*LookupResult, error) {

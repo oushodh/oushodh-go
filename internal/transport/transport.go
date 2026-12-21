@@ -124,7 +124,8 @@ func (t *Transport) delay(err error, attempt int) (time.Duration, bool) {
 	}
 
 	switch {
-	// Only rate_limited: quota_exceeded lasts until next month, so it returns at once.
+	// Only rate_limited: quota_exceeded lasts until next month and the daily codes until midnight in
+	// Asia/Dhaka, so those return at once.
 	case e.Status == 429 && e.Code == "rate_limited":
 		if e.RetryAfter > 0 {
 			return e.RetryAfter, true
