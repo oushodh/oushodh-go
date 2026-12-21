@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the SDK's version. It goes in the User-Agent header.
-const Version = "0.4.0"
+const Version = "0.5.0"
 
 const (
 	DefaultBaseURL    = "https://api.oushodh.dev"
