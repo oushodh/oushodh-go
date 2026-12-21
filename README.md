@@ -83,6 +83,7 @@ func main() {
 | `ListMedicines(ctx, params)`   | `GET /v1/medicines`            | `*Page`                      |
 | `Medicines(ctx, params)`       | `GET /v1/medicines`, each page | `iter.Seq2[Medicine, error]` |
 | `Search(ctx, q, limit)`        | `GET /v1/medicines/search`     | `*SearchResult`              |
+| `SearchWith(ctx, q, params)`   | `GET /v1/medicines/search`     | `*SearchResult`              |
 | `GetMedicine(ctx, ref)`        | `GET /v1/medicines/{ref}`      | `*MedicineDetail`            |
 | `LookupMedicines(ctx, refs)`   | `POST /v1/medicines/lookup`    | `*LookupResult`              |
 | `ListManufacturers(ctx, params)` | `GET /v1/manufacturers`      | `*ManufacturerPage`          |
@@ -96,8 +97,8 @@ func main() {
 `GetMedicine` takes an ID in any profile, an old ID or a UUID. The answer always carries the medicine's current ID,
 and its `Monograph`.
 
-`ListParams` has `Limit`, `Cursor`, `UpdatedSince`, `Q`, `Generic`, `Form` and `Manufacturer`. A zero value leaves the
-option out. `Generic` lists the medicines with that generic name, `Form` those in one dosage form, and `Manufacturer`
+`ListParams` has `Limit`, `Cursor`, `UpdatedSince`, `Q`, `Generic`, `Form`, `Manufacturer`, `Type` and `DGDAListed`.
+A zero value leaves the option out. `Generic` lists the medicines with that generic name, `Form` those in one dosage form, and `Manufacturer`
 those of one manufacturer ID (`Medicine.Manufacturer.ID`). `Search` takes a
 `limit` of 1 to 10, or `0` for the default of 10.
 
@@ -154,7 +155,16 @@ for medicine, err := range client.Medicines(ctx, oushodh.ListParams{Limit: 10}) 
 }
 ```
 
-Search has no cursor. To page through every match, use `Medicines` with `Q`.
+`SearchWith` takes `Limit` (1 to 10, default 10), `Offset` and the filters `Form`, `Manufacturer`, `Type` and
+`DGDAListed`. Page on by adding `Limit` to `Offset`. `Type` is `Allopathic`, `Homoeopathic`, `Herbal`, `Ayurvedic` or
+`Unani`. `DGDAListed` is a `*bool`: `true` keeps medicines on the DGDA register, `false` those not on it, `nil` both.
+
+```go
+listed := true
+result, err := client.SearchWith(ctx, "napa", oushodh.SearchParams{Limit: 10, Offset: 10, Type: oushodh.Allopathic, DGDAListed: &listed})
+```
+
+`Medicine.DisplayBrand` is the brand to show people. It is `Brand` when nothing needed a change.
 
 ## Looking up many medicines
 

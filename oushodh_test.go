@@ -20,6 +20,7 @@ const medicineJSON = `{
 	"id": "MED-012933",
 	"uuid": "01a1ba6f-f4d6-7143-ac84-9376f520eef8",
 	"brand": "Napa",
+	"display_brand": "Napa",
 	"category": null,
 	"product_name": "Napa 500 mg Tablet",
 	"product_image": null,
@@ -254,6 +255,81 @@ func TestSearchQuery(t *testing.T) {
 
 	if result.Total != 42 || result.Items[0].Brand != "Napa" {
 		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestSearchWithSendsFiltersOnlyWhenSet(t *testing.T) {
+	var query string
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+
+		fmt.Fprint(w, `{"items":[],"total":0}`)
+	})
+
+	listed := false
+
+	_, err := client.SearchWith(context.Background(), "napa", SearchParams{
+		Limit: 10, Offset: 20, Form: "Tablet", Manufacturer: 42, Type: Allopathic, DGDAListed: &listed,
+	})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if query != "dgda_listed=false&form=Tablet&limit=10&manufacturer=42&offset=20&q=napa&type=allopathic" {
+		t.Fatalf("query = %q", query)
+	}
+
+	// Search without the new arguments sends the request it always did.
+	if _, err := client.Search(context.Background(), "napa", 0); err != nil {
+		t.Fatal(err)
+	}
+
+	if query != "q=napa" {
+		t.Fatalf("query = %q, want q=napa", query)
+	}
+}
+
+func TestListMedicinesTypeAndDGDAListed(t *testing.T) {
+	var query string
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+
+		fmt.Fprint(w, `{"items":[],"next":null,"total":0}`)
+	})
+
+	listed := true
+
+	if _, err := client.ListMedicines(context.Background(), ListParams{Type: Herbal, DGDAListed: &listed}); err != nil {
+		t.Fatal(err)
+	}
+
+	if query != "dgda_listed=true&type=herbal" {
+		t.Fatalf("query = %q", query)
+	}
+}
+
+func TestDisplayBrand(t *testing.T) {
+	cases := map[string]string{
+		`"display_brand": "Priga"`: "Priga",
+		`"display_brand": null`:    "",
+		`"x_other": 1`:             "",
+	}
+
+	for field, want := range cases {
+		body := strings.Replace(medicineJSON, `"display_brand": "Napa"`, field, 1)
+
+		var medicine Medicine
+
+		if err := json.Unmarshal([]byte(body), &medicine); err != nil {
+			t.Fatalf("%q: %v", field, err)
+		}
+
+		if medicine.DisplayBrand != want || medicine.Brand != "Napa" {
+			t.Fatalf("%q: DisplayBrand = %q, Brand = %q", field, medicine.DisplayBrand, medicine.Brand)
+		}
 	}
 }
 

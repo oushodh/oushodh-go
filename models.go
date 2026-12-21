@@ -22,9 +22,12 @@ const (
 //
 // Extra holds the fields the API adds after this version of the SDK, by name.
 type Medicine struct {
-	ID            string        `json:"id"`
-	UUID          string        `json:"uuid"`
-	Brand         string        `json:"brand"`
+	ID    string `json:"id"`
+	UUID  string `json:"uuid"`
+	Brand string `json:"brand"`
+	// DisplayBrand is the brand to show people, such as "Priga" for the brand "Priga 25 Capsule". The API never
+	// sends null: it is Brand when nothing changed. An answer without the field leaves it empty.
+	DisplayBrand  string        `json:"display_brand"`
 	Category      *string       `json:"category"`
 	ProductName   string        `json:"product_name"`
 	ProductImage  *string       `json:"product_image"`

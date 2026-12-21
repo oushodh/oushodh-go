@@ -107,6 +107,10 @@ type ListParams struct {
 	Form string
 	// Manufacturer keeps only medicines of this manufacturer ID (Medicine.Manufacturer.ID). 0 leaves it out.
 	Manufacturer int
+	// Type keeps only medicines of this medicine system, such as Herbal. "" leaves it out.
+	Type MedicineType
+	// DGDAListed keeps only medicines on the DGDA register (true) or not on it (false). nil leaves it out.
+	DGDAListed *bool
 }
 
 // ManufacturerListParams are the options of ListManufacturers and Manufacturers. A zero value leaves the option out.
@@ -162,6 +166,14 @@ func (c *Client) ListMedicines(ctx context.Context, params ListParams) (*Page, e
 		query.Set("manufacturer", strconv.Itoa(params.Manufacturer))
 	}
 
+	if params.Type != "" {
+		query.Set("type", string(params.Type))
+	}
+
+	if params.DGDAListed != nil {
+		query.Set("dgda_listed", strconv.FormatBool(*params.DGDAListed))
+	}
+
 	var page Page
 
 	if err := c.getJSON(ctx, "/v1/medicines", query, &page); err != nil {
@@ -199,12 +211,53 @@ func (c *Client) Medicines(ctx context.Context, params ListParams) iter.Seq2[Med
 }
 
 // Search returns the best matches for a person typing a name, best match first. limit is 1 to 10; 0 leaves
-// it to the API's default of 10.
+// it to the API's default of 10. For paging and filters, use SearchWith.
 func (c *Client) Search(ctx context.Context, q string, limit int) (*SearchResult, error) {
+	return c.SearchWith(ctx, q, SearchParams{Limit: limit})
+}
+
+// SearchParams are the options of SearchWith. A zero value leaves the option out.
+type SearchParams struct {
+	// Limit is the most medicines to return, 1 to 10. The API's default is 10; a bigger number returns 10.
+	Limit int
+	// Offset skips this many of the best matches, to show the next page. The API's default is 0.
+	Offset int
+	// Form keeps only medicines in this dosage form, such as "Tablet".
+	Form string
+	// Manufacturer keeps only medicines of this manufacturer ID (Medicine.Manufacturer.ID). 0 leaves it out.
+	Manufacturer int
+	// Type keeps only medicines of this medicine system, such as Herbal. "" leaves it out.
+	Type MedicineType
+	// DGDAListed keeps only medicines on the DGDA register (true) or not on it (false). nil leaves it out.
+	DGDAListed *bool
+}
+
+// SearchWith is Search with paging and filters. Page on by adding Limit to Offset.
+func (c *Client) SearchWith(ctx context.Context, q string, params SearchParams) (*SearchResult, error) {
 	query := url.Values{"q": {q}}
 
-	if limit > 0 {
-		query.Set("limit", strconv.Itoa(limit))
+	if params.Limit > 0 {
+		query.Set("limit", strconv.Itoa(params.Limit))
+	}
+
+	if params.Offset > 0 {
+		query.Set("offset", strconv.Itoa(params.Offset))
+	}
+
+	if params.Form != "" {
+		query.Set("form", params.Form)
+	}
+
+	if params.Manufacturer > 0 {
+		query.Set("manufacturer", strconv.Itoa(params.Manufacturer))
+	}
+
+	if params.Type != "" {
+		query.Set("type", string(params.Type))
+	}
+
+	if params.DGDAListed != nil {
+		query.Set("dgda_listed", strconv.FormatBool(*params.DGDAListed))
 	}
 
 	var result SearchResult
