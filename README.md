@@ -24,7 +24,7 @@ go get github.com/oushodh/oushodh-go
 ## Quickstart
 
 Sign up at [app.oushodh.dev/sign-up](https://app.oushodh.dev/sign-up) with your email or Google. A new account starts
-free: one key on a test app, 1,000 requests a month and 10 a minute. On the API keys page, add a test app, then make a
+free: one key on a test app, 300 requests a month and 10 a minute. On the API keys page, add a test app, then make a
 key for it. A key starts with `oush_` and is shown once. Keep it on your server: never put it in a web page or an app.
 A production app needs a plan; plans start at $5 a month ([pricing](https://oushodh.dev/pricing)).
 
@@ -99,17 +99,17 @@ and its `Monograph`.
 `ListParams` has `Limit`, `Cursor`, `UpdatedSince`, `Q`, `Generic`, `Form` and `Manufacturer`. A zero value leaves the
 option out. `Generic` lists the medicines with that generic name, `Form` those in one dosage form, and `Manufacturer`
 those of one manufacturer ID (`Medicine.Manufacturer.ID`). `Search` takes a
-`limit` of 1 to 50, or `0` for the default of 20.
+`limit` of 1 to 10, or `0` for the default of 10.
 
 A value no source gives is `null` in the API and `nil` in Go: such fields are pointers. Each model has an `Extra` map
 that holds fields the API adds later, by name, as raw JSON. A client is safe to use from many goroutines.
 
 ## Search by barcode
 
-Use `SearchByBarcode` for exact GTIN lookup. Pass the digits as a string to preserve leading zeroes. The API validates the check digit and returns reviewed package matches only. `limit` is 1 to 50 (default 20), `offset` defaults to 0, and `expand` may be `manufacturer`.
+Use `SearchByBarcode` for exact GTIN lookup. Pass the digits as a string to preserve leading zeroes. The API validates the check digit and returns reviewed package matches only. `limit` is 1 to 10 (default 10), and `offset` defaults to 0. `expand=manufacturer` needs a paid plan: a free key gets `403 plan_required`.
 
 ```go
-result, err := client.SearchByBarcode(ctx, "036000291452", oushodh.BarcodeSearchParams{Limit: 5, Offset: 10, Expand: "manufacturer"})
+result, err := client.SearchByBarcode(ctx, "036000291452", oushodh.BarcodeSearchParams{Limit: 5, Offset: 10})
 ```
 
 The result uses the same `items` and `total` shape as medicine search. A match identifies a product/package; it does not verify a particular pack's authenticity, batch, or expiry.
@@ -117,10 +117,10 @@ The result uses the same `items` and `total` shape as medicine search. A match i
 ## Paging
 
 `ListMedicines` returns one page: `Items`, `Next` and `Total`. Pass `*Next` back as `Cursor` for the next page. `Next`
-is `nil` on the last page. `Limit` is 1 to 500, and 100 when you leave it out.
+is `nil` on the last page. `Limit` is 1 to 10, and 10 when you leave it out. A bigger number returns 10.
 
 ```go
-params := oushodh.ListParams{Limit: 500}
+params := oushodh.ListParams{Limit: 10}
 
 for {
 	page, err := client.ListMedicines(ctx, params)
@@ -145,7 +145,7 @@ for {
 error and yields it:
 
 ```go
-for medicine, err := range client.Medicines(ctx, oushodh.ListParams{Limit: 500}) {
+for medicine, err := range client.Medicines(ctx, oushodh.ListParams{Limit: 10}) {
 	if err != nil {
 		return err
 	}
@@ -158,8 +158,8 @@ Search has no cursor. To page through every match, use `Medicines` with `Q`.
 
 ## Looking up many medicines
 
-`LookupMedicines` takes 1 to 100 IDs (any profile, old IDs or UUIDs) and returns one item per ref, in the order sent.
-The API answers `400` for an empty list or more than 100 refs. Each ref counts as one request against your minute and
+`LookupMedicines` takes 1 to 10 IDs (any profile, old IDs or UUIDs) and returns one item per ref, in the order sent.
+The API answers `400` for an empty list or more than 10 refs. Each ref counts as one request against your minute and
 month. The items leave out the monograph; use `GetMedicine` for that.
 
 ```go
@@ -182,12 +182,12 @@ for _, item := range result.Items {
 ## Manufacturers
 
 `ListManufacturers` returns one page of manufacturers that have at least one medicine, in ID order. Its
-`ManufacturerListParams` are `Limit` (1 to 500, 100 by default), `Cursor` and `UpdatedSince`. `Manufacturers` pages to
+`ManufacturerListParams` are `Limit` (1 to 10, 10 by default), `Cursor` and `UpdatedSince`. `Manufacturers` pages to
 the end, as `Medicines` does. `GetManufacturer` takes the ID of a medicine's `Manufacturer`, and returns
 `ErrNotFound` when there is none.
 
 ```go
-for manufacturer, err := range client.Manufacturers(ctx, oushodh.ManufacturerListParams{Limit: 500}) {
+for manufacturer, err := range client.Manufacturers(ctx, oushodh.ManufacturerListParams{Limit: 10}) {
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ Copy every medicine once, then fetch only what changed.
 ```go
 since := loadLastSync() // the zero time on the first sync
 
-for medicine, err := range client.Medicines(ctx, oushodh.ListParams{Limit: 500, UpdatedSince: since}) {
+for medicine, err := range client.Medicines(ctx, oushodh.ListParams{Limit: 10, UpdatedSince: since}) {
 	if err != nil {
 		return err
 	}
@@ -263,17 +263,22 @@ Every error from a request is an `*oushodh.Error`. It has `Status` (the HTTP sta
 `Code` (the API's error code), `Message` and `RetryAfter`. Match on `Code` or on the sentinel errors with `errors.Is`,
 never on `Message`: the message is for people and may change.
 
-| Sentinel           | Status | `Code`                                             |
-| ------------------ | ------ | -------------------------------------------------- |
-| `ErrBadRequest`    | 400    | `bad_request`                                      |
-| `ErrUnauthorized`  | 401    | `unauthorized`                                     |
-| `ErrForbidden`     | 403    | `plan_expired`                                     |
-| `ErrPlanExpired`   | 403    | `plan_expired`                                     |
-| `ErrNotFound`      | 404    | `not_found`                                        |
-| `ErrRateLimited`   | 429    | `rate_limited` or `quota_exceeded`                 |
-| `ErrQuotaExceeded` | 429    | `quota_exceeded`                                   |
-| `ErrServer`        | 5xx    | `internal`                                         |
-| `ErrNetwork`       | 0      | none: the network failed or the request timed out  |
+| Sentinel           | Status | `Code`                                                         |
+| ------------------ | ------ | -------------------------------------------------------------- |
+| `ErrBadRequest`    | 400    | `bad_request` or `invalid_cursor`                              |
+| `ErrInvalidCursor` | 400    | `invalid_cursor`                                               |
+| `ErrUnauthorized`  | 401    | `unauthorized`                                                 |
+| `ErrForbidden`     | 403    | `plan_required` or `plan_expired`                              |
+| `ErrPlanRequired`  | 403    | `plan_required`                                                |
+| `ErrPlanExpired`   | 403    | `plan_expired`                                                 |
+| `ErrNotFound`      | 404    | `not_found`                                                    |
+| `ErrBodyTooLarge`  | 413    | `body_too_large`                                               |
+| `ErrRateLimited`   | 429    | `rate_limited`, `quota_exceeded`, `daily_page_limit`, `sweep_paused` or `daily_limit` |
+| `ErrQuotaExceeded` | 429    | `quota_exceeded`                                               |
+| `ErrDailyLimit`    | 429    | `daily_page_limit`, `sweep_paused` or `daily_limit`            |
+| `ErrServer`        | 5xx    | `internal` or `busy`                                           |
+| `ErrBusy`          | 503    | `busy`                                                         |
+| `ErrNetwork`       | 0      | none: the network failed or the request timed out              |
 
 A network error wraps the error under it, so `errors.Is(err, context.DeadlineExceeded)` is true after a timeout. When
 an error body is not JSON, `Code` is empty and `Message` is `HTTP <status>`. The key never appears in an error
@@ -297,14 +302,16 @@ case err != nil:
 Your plan sets how many requests each key may make in a minute (60 a minute on Developer). It also sets how many
 requests your account may make in a month. See [Rate limits](https://oushodh.dev/docs/rate-limits).
 
-An account with no plan is on the free tier: test apps only, one key, 10 requests a minute and 1,000 a month for the
-whole account. On a plan, a test app's keys run at 10 a minute and share 5,000 requests a month.
+An account with no plan is on the free tier: test apps only, one key, 10 requests a minute and 300 a month for the
+whole account. On a plan, a test app's keys run at 10 a minute and share the plan's monthly requests.
 
 - Over the minute's limit, the API answers `429 rate_limited`. The `Retry-After` header says how many seconds to wait.
   The client waits that long and tries again, up to the `WithMaxRetries` count. After that it returns the error with
   the wait in `RetryAfter`.
 - When the month's requests are used up, the API answers `429 quota_exceeded` until the next month. The client never
   retries it. It returns the error at once, and `RetryAfter` holds the time to the next month.
+- `429 daily_page_limit`, `429 sweep_paused` and `429 daily_limit` are not retried either. `RetryAfter` runs to
+  midnight in Asia/Dhaka, up to 86,400 seconds. Stop, and read again the next day.
 - After a `5xx` or a network error, the client backs off and tries again, up to the `WithMaxRetries` count. Each wait
   is about twice the last, with a random part, and at most 8 seconds.
 - The client never retries a `400`, `401`, `403` or `404`: the same request gets the same answer.
@@ -315,9 +322,9 @@ Every route reads data (`LookupMedicines` is a `POST` that only reads), so a ret
 ## Plans
 
 Every plan reads every medicine: lists, search, lookups by ID, images and `updated_since` sync. Plans differ in
-requests a month, requests a minute per key, the number of API keys, and how many production apps the licence allows
-(Developer 1, Team up to 5, Agency unlimited, Custom as agreed in writing). The production-app limit is a licence
-term: the API does not enforce it.
+requests a month, requests a minute per key, the number of API keys, and how many production apps the plan allows
+(Developer 1, Team up to 5, Custom as agreed in writing). A production app over the limit gets `403 app_limit`
+from the portal. Manufacturer endpoints and `expand` need a paid plan: a free key gets `403 plan_required`.
 
 A `403 plan_expired` (`ErrPlanExpired`) means the account's plan has ended, or a production app's key has no plan: the
 free tier runs test apps only. The API no longer sends `403 plan_limit`.

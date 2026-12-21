@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Add `SearchByBarcode` for exact GTIN lookup with paging and manufacturer expansion.
+- Added the sentinels `ErrInvalidCursor`, `ErrPlanRequired`, `ErrBodyTooLarge`, `ErrDailyLimit` and `ErrBusy`.
+- Docs: the free plan is 300 requests a month, pages and lookups hold at most 10 items, and the daily `429` codes are never retried.
 
 ## 0.4.0 (2 Dec, 2026)
 
