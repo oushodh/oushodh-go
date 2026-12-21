@@ -92,7 +92,7 @@ func NewClient(opts ...Option) (*Client, error) {
 
 // ListParams are the options of ListMedicines and Medicines. A zero value leaves the option out.
 type ListParams struct {
-	// Limit is the medicines on one page, 1 to 500. The API's default is 100.
+	// Limit is the medicines on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
 	Limit int
 	// Cursor is the Next value of the page before. Medicines starts from it.
 	Cursor string
@@ -107,11 +107,15 @@ type ListParams struct {
 	Form string
 	// Manufacturer keeps only medicines of this manufacturer ID (Medicine.Manufacturer.ID). 0 leaves it out.
 	Manufacturer int
+	// Type keeps only medicines of this medicine system, such as Herbal. "" leaves it out.
+	Type MedicineType
+	// DGDAListed keeps only medicines on the DGDA register (true) or not on it (false). nil leaves it out.
+	DGDAListed *bool
 }
 
 // ManufacturerListParams are the options of ListManufacturers and Manufacturers. A zero value leaves the option out.
 type ManufacturerListParams struct {
-	// Limit is the manufacturers on one page, 1 to 500. The API's default is 100.
+	// Limit is the manufacturers on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
 	Limit int
 	// Cursor is the Next value of the page before. Manufacturers starts from it.
 	Cursor string
@@ -162,6 +166,14 @@ func (c *Client) ListMedicines(ctx context.Context, params ListParams) (*Page, e
 		query.Set("manufacturer", strconv.Itoa(params.Manufacturer))
 	}
 
+	if params.Type != "" {
+		query.Set("type", string(params.Type))
+	}
+
+	if params.DGDAListed != nil {
+		query.Set("dgda_listed", strconv.FormatBool(*params.DGDAListed))
+	}
+
 	var page Page
 
 	if err := c.getJSON(ctx, "/v1/medicines", query, &page); err != nil {
@@ -198,13 +210,54 @@ func (c *Client) Medicines(ctx context.Context, params ListParams) iter.Seq2[Med
 	}
 }
 
-// Search returns the best matches for a person typing a name, best match first. limit is 1 to 50; 0 leaves
-// it to the API's default of 20.
+// Search returns the best matches for a person typing a name, best match first. limit is 1 to 10; 0 leaves
+// it to the API's default of 10. For paging and filters, use SearchWith.
 func (c *Client) Search(ctx context.Context, q string, limit int) (*SearchResult, error) {
+	return c.SearchWith(ctx, q, SearchParams{Limit: limit})
+}
+
+// SearchParams are the options of SearchWith. A zero value leaves the option out.
+type SearchParams struct {
+	// Limit is the most medicines to return, 1 to 10. The API's default is 10; a bigger number returns 10.
+	Limit int
+	// Offset skips this many of the best matches, to show the next page. The API's default is 0.
+	Offset int
+	// Form keeps only medicines in this dosage form, such as "Tablet".
+	Form string
+	// Manufacturer keeps only medicines of this manufacturer ID (Medicine.Manufacturer.ID). 0 leaves it out.
+	Manufacturer int
+	// Type keeps only medicines of this medicine system, such as Herbal. "" leaves it out.
+	Type MedicineType
+	// DGDAListed keeps only medicines on the DGDA register (true) or not on it (false). nil leaves it out.
+	DGDAListed *bool
+}
+
+// SearchWith is Search with paging and filters. Page on by adding Limit to Offset.
+func (c *Client) SearchWith(ctx context.Context, q string, params SearchParams) (*SearchResult, error) {
 	query := url.Values{"q": {q}}
 
-	if limit > 0 {
-		query.Set("limit", strconv.Itoa(limit))
+	if params.Limit > 0 {
+		query.Set("limit", strconv.Itoa(params.Limit))
+	}
+
+	if params.Offset > 0 {
+		query.Set("offset", strconv.Itoa(params.Offset))
+	}
+
+	if params.Form != "" {
+		query.Set("form", params.Form)
+	}
+
+	if params.Manufacturer > 0 {
+		query.Set("manufacturer", strconv.Itoa(params.Manufacturer))
+	}
+
+	if params.Type != "" {
+		query.Set("type", string(params.Type))
+	}
+
+	if params.DGDAListed != nil {
+		query.Set("dgda_listed", strconv.FormatBool(*params.DGDAListed))
 	}
 
 	var result SearchResult
@@ -257,7 +310,7 @@ func (c *Client) GetMedicine(ctx context.Context, ref string) (*MedicineDetail, 
 	return &detail, nil
 }
 
-// LookupMedicines returns up to 100 medicines by ID in one call: IDs in any profile, old IDs or UUIDs. Items keep
+// LookupMedicines returns up to 10 medicines by ID in one call: IDs in any profile, old IDs or UUIDs. Items keep
 // the order of refs. A ref that names no medicine has a nil Medicine and an Error. Each ref counts as one request
 // against your minute and month. The answer leaves out the monograph; use GetMedicine for that.
 func (c *Client) LookupMedicines(ctx context.Context, refs []string) (*LookupResult, error) {

@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+- Added `SearchWith` and `SearchParams`: `Offset` pages through the matches, and `Form`, `Manufacturer`, `Type` and `DGDAListed` filter them. `Search` is unchanged.
+- `ListParams` gains `Type` and `DGDAListed`, sent only when set.
+- Added `Medicine.DisplayBrand`: the brand to show people. The API never sends null.
 - Add `SearchByBarcode` for exact GTIN lookup with paging and manufacturer expansion.
+- Added the sentinels `ErrInvalidCursor`, `ErrPlanRequired`, `ErrBodyTooLarge`, `ErrDailyLimit` and `ErrBusy`.
+- Docs: the free plan is 300 requests a month, pages and lookups hold at most 10 items, and the daily `429` codes are never retried.
 
 ## 0.4.0 (2 Dec, 2026)
 

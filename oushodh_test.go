@@ -20,6 +20,7 @@ const medicineJSON = `{
 	"id": "MED-012933",
 	"uuid": "01a1ba6f-f4d6-7143-ac84-9376f520eef8",
 	"brand": "Napa",
+	"display_brand": "Napa",
 	"category": null,
 	"product_name": "Napa 500 mg Tablet",
 	"product_image": null,
@@ -257,6 +258,81 @@ func TestSearchQuery(t *testing.T) {
 	}
 }
 
+func TestSearchWithSendsFiltersOnlyWhenSet(t *testing.T) {
+	var query string
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+
+		fmt.Fprint(w, `{"items":[],"total":0}`)
+	})
+
+	listed := false
+
+	_, err := client.SearchWith(context.Background(), "napa", SearchParams{
+		Limit: 10, Offset: 20, Form: "Tablet", Manufacturer: 42, Type: Allopathic, DGDAListed: &listed,
+	})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if query != "dgda_listed=false&form=Tablet&limit=10&manufacturer=42&offset=20&q=napa&type=allopathic" {
+		t.Fatalf("query = %q", query)
+	}
+
+	// Search without the new arguments sends the request it always did.
+	if _, err := client.Search(context.Background(), "napa", 0); err != nil {
+		t.Fatal(err)
+	}
+
+	if query != "q=napa" {
+		t.Fatalf("query = %q, want q=napa", query)
+	}
+}
+
+func TestListMedicinesTypeAndDGDAListed(t *testing.T) {
+	var query string
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+
+		fmt.Fprint(w, `{"items":[],"next":null,"total":0}`)
+	})
+
+	listed := true
+
+	if _, err := client.ListMedicines(context.Background(), ListParams{Type: Herbal, DGDAListed: &listed}); err != nil {
+		t.Fatal(err)
+	}
+
+	if query != "dgda_listed=true&type=herbal" {
+		t.Fatalf("query = %q", query)
+	}
+}
+
+func TestDisplayBrand(t *testing.T) {
+	cases := map[string]string{
+		`"display_brand": "Priga"`: "Priga",
+		`"display_brand": null`:    "",
+		`"x_other": 1`:             "",
+	}
+
+	for field, want := range cases {
+		body := strings.Replace(medicineJSON, `"display_brand": "Napa"`, field, 1)
+
+		var medicine Medicine
+
+		if err := json.Unmarshal([]byte(body), &medicine); err != nil {
+			t.Fatalf("%q: %v", field, err)
+		}
+
+		if medicine.DisplayBrand != want || medicine.Brand != "Napa" {
+			t.Fatalf("%q: DisplayBrand = %q, Brand = %q", field, medicine.DisplayBrand, medicine.Brand)
+		}
+	}
+}
+
 func TestSearchByBarcodeQuery(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/medicines/barcode" || r.URL.RawQuery != "code=036000291452&expand=manufacturer&limit=5&offset=10" {
@@ -359,13 +435,20 @@ func TestErrorFamilies(t *testing.T) {
 		{400, "bad_request", []error{ErrBadRequest}},
 		{401, "unauthorized", []error{ErrUnauthorized}},
 		{403, "plan_expired", []error{ErrForbidden, ErrPlanExpired}},
+		{403, "plan_required", []error{ErrForbidden, ErrPlanRequired}},
 		{403, "plan_limit", []error{ErrForbidden}},
+		{400, "invalid_cursor", []error{ErrBadRequest, ErrInvalidCursor}},
+		{413, "body_too_large", []error{ErrBodyTooLarge}},
+		{429, "daily_page_limit", []error{ErrRateLimited, ErrDailyLimit}},
+		{429, "sweep_paused", []error{ErrRateLimited, ErrDailyLimit}},
+		{429, "daily_limit", []error{ErrRateLimited, ErrDailyLimit}},
+		{503, "busy", []error{ErrServer, ErrBusy}},
 		{404, "not_found", []error{ErrNotFound}},
 		{429, "quota_exceeded", []error{ErrRateLimited, ErrQuotaExceeded}},
 		{500, "internal", []error{ErrServer}},
 	}
-	all := []error{ErrBadRequest, ErrUnauthorized, ErrForbidden, ErrPlanExpired, ErrNotFound,
-		ErrRateLimited, ErrQuotaExceeded, ErrServer, ErrNetwork}
+	all := []error{ErrBadRequest, ErrInvalidCursor, ErrUnauthorized, ErrForbidden, ErrPlanRequired, ErrPlanExpired,
+		ErrNotFound, ErrBodyTooLarge, ErrRateLimited, ErrQuotaExceeded, ErrDailyLimit, ErrServer, ErrBusy, ErrNetwork}
 
 	for _, tc := range cases {
 		t.Run(tc.code, func(t *testing.T) {
@@ -454,6 +537,28 @@ func TestQuotaExceededReturnsAtOnce(t *testing.T) {
 
 	if !errors.As(err, &e) || e.RetryAfter != 24*time.Hour || calls.Load() != 1 {
 		t.Fatalf("err = %#v, calls = %d", err, calls.Load())
+	}
+}
+
+func TestDailyCodesReturnAtOnce(t *testing.T) {
+	for _, code := range []string{"daily_page_limit", "sweep_paused", "daily_limit"} {
+		t.Run(code, func(t *testing.T) {
+			var calls atomic.Int32
+
+			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Retry-After", "40000")
+				writeError(w, 429, code)
+			})
+
+			_, err := client.Meta(context.Background())
+
+			var e *Error
+
+			if !errors.As(err, &e) || e.RetryAfter != 40000*time.Second || calls.Load() != 1 {
+				t.Fatalf("err = %#v, calls = %d", err, calls.Load())
+			}
+		})
 	}
 }
 

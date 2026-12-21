@@ -17,6 +17,10 @@ func TestDelay(t *testing.T) {
 	}{
 		{"rate_limited waits Retry-After", &Error{Status: 429, Code: "rate_limited", RetryAfter: 7 * time.Second}, true, 7 * time.Second},
 		{"quota_exceeded returns at once", &Error{Status: 429, Code: "quota_exceeded", RetryAfter: time.Hour}, false, 0},
+		{"daily_page_limit returns at once", &Error{Status: 429, Code: "daily_page_limit", RetryAfter: 10 * time.Hour}, false, 0},
+		{"sweep_paused returns at once", &Error{Status: 429, Code: "sweep_paused", RetryAfter: 10 * time.Hour}, false, 0},
+		{"daily_limit returns at once", &Error{Status: 429, Code: "daily_limit", RetryAfter: 10 * time.Hour}, false, 0},
+		{"busy backs off", &Error{Status: 503, Code: "busy", RetryAfter: 5 * time.Second}, true, -1},
 		{"429 with no code returns at once", &Error{Status: 429}, false, 0},
 		{"5xx backs off", &Error{Status: 503}, true, -1},
 		{"network error backs off", &Error{Err: errors.New("down")}, true, -1},
