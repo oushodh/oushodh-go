@@ -33,7 +33,7 @@ var (
 	ErrBodyTooLarge  = errors.New("oushodh: body too large")    // code body_too_large
 	ErrRateLimited   = errors.New("oushodh: too many requests") // 429: any 429 code
 	ErrQuotaExceeded = errors.New("oushodh: quota exceeded")    // code quota_exceeded
-	ErrDailyLimit    = errors.New("oushodh: daily limit")       // code daily_page_limit, sweep_paused or daily_limit
+	ErrDailyLimit    = errors.New("oushodh: daily limit")       // code daily_page_limit, daily_search_limit, sweep_paused or daily_limit
 	ErrServer        = errors.New("oushodh: server error")      // 5xx
 	ErrBusy          = errors.New("oushodh: busy")              // code busy
 	ErrNetwork       = errors.New("oushodh: network error")     // no answer, including timeouts
@@ -75,7 +75,7 @@ func (e *Error) Is(target error) bool {
 	case ErrQuotaExceeded:
 		return e.Code == "quota_exceeded"
 	case ErrDailyLimit:
-		return e.Code == "daily_page_limit" || e.Code == "sweep_paused" || e.Code == "daily_limit"
+		return e.Code == "daily_page_limit" || e.Code == "daily_search_limit" || e.Code == "sweep_paused" || e.Code == "daily_limit"
 	case ErrServer:
 		return e.Status >= 500
 	case ErrBusy:

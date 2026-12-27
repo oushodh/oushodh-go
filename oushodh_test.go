@@ -440,6 +440,7 @@ func TestErrorFamilies(t *testing.T) {
 		{400, "invalid_cursor", []error{ErrBadRequest, ErrInvalidCursor}},
 		{413, "body_too_large", []error{ErrBodyTooLarge}},
 		{429, "daily_page_limit", []error{ErrRateLimited, ErrDailyLimit}},
+		{429, "daily_search_limit", []error{ErrRateLimited, ErrDailyLimit}},
 		{429, "sweep_paused", []error{ErrRateLimited, ErrDailyLimit}},
 		{429, "daily_limit", []error{ErrRateLimited, ErrDailyLimit}},
 		{503, "busy", []error{ErrServer, ErrBusy}},
@@ -541,7 +542,7 @@ func TestQuotaExceededReturnsAtOnce(t *testing.T) {
 }
 
 func TestDailyCodesReturnAtOnce(t *testing.T) {
-	for _, code := range []string{"daily_page_limit", "sweep_paused", "daily_limit"} {
+	for _, code := range []string{"daily_page_limit", "daily_search_limit", "sweep_paused", "daily_limit"} {
 		t.Run(code, func(t *testing.T) {
 			var calls atomic.Int32
 
