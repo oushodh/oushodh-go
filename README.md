@@ -8,8 +8,9 @@ The official Go client for the Oushodh API.
 
 ## What Oushodh is
 
-Oushodh serves Bangladesh medicine data over a REST API: brands, generics, prices and makers. Make a key in the member
-portal at [app.oushodh.dev](https://app.oushodh.dev), and read the docs at [oushodh.dev/docs](https://oushodh.dev/docs).
+Oushodh serves Bangladesh medicine data over a REST API: brands, generics, prices and manufacturers. Make a key in the
+member portal at [app.oushodh.dev](https://app.oushodh.dev), and read the docs at
+[oushodh.dev/docs](https://oushodh.dev/docs).
 
 The SDK needs Go 1.27 or newer. It uses only the standard library, and every call takes a `context.Context`.
 
@@ -84,6 +85,7 @@ func main() {
 | `Medicines(ctx, params)`       | `GET /v1/medicines`, each page | `iter.Seq2[Medicine, error]` |
 | `Search(ctx, q, limit)`        | `GET /v1/medicines/search`     | `*SearchResult`              |
 | `SearchWith(ctx, q, params)`   | `GET /v1/medicines/search`     | `*SearchResult`              |
+| `SearchByBarcode(ctx, code, params)` | `GET /v1/medicines/barcode` | `*SearchResult` |
 | `GetMedicine(ctx, ref)`        | `GET /v1/medicines/{ref}`      | `*MedicineDetail`            |
 | `LookupMedicines(ctx, refs)`   | `POST /v1/medicines/lookup`    | `*LookupResult`              |
 | `ListManufacturers(ctx, params)` | `GET /v1/manufacturers`      | `*ManufacturerPage`          |
@@ -283,9 +285,9 @@ never on `Message`: the message is for people and may change.
 | `ErrPlanExpired`   | 403    | `plan_expired`                                                 |
 | `ErrNotFound`      | 404    | `not_found`                                                    |
 | `ErrBodyTooLarge`  | 413    | `body_too_large`                                               |
-| `ErrRateLimited`   | 429    | `rate_limited`, `quota_exceeded`, `daily_page_limit`, `sweep_paused` or `daily_limit` |
+| `ErrRateLimited`   | 429    | `rate_limited`, `quota_exceeded`, `daily_page_limit`, `daily_search_limit`, `sweep_paused` or `daily_limit` |
 | `ErrQuotaExceeded` | 429    | `quota_exceeded`                                               |
-| `ErrDailyLimit`    | 429    | `daily_page_limit`, `sweep_paused` or `daily_limit`            |
+| `ErrDailyLimit`    | 429    | `daily_page_limit`, `daily_search_limit`, `sweep_paused` or `daily_limit`            |
 | `ErrServer`        | 5xx    | `internal` or `busy`                                           |
 | `ErrBusy`          | 503    | `busy`                                                         |
 | `ErrNetwork`       | 0      | none: the network failed or the request timed out              |
@@ -320,8 +322,8 @@ whole account. On a plan, a test app's keys run at 10 a minute and share the pla
   the wait in `RetryAfter`.
 - When the month's requests are used up, the API answers `429 quota_exceeded` until the next month. The client never
   retries it. It returns the error at once, and `RetryAfter` holds the time to the next month.
-- `429 daily_page_limit`, `429 sweep_paused` and `429 daily_limit` are not retried either. `RetryAfter` runs to
-  midnight in Asia/Dhaka, up to 86,400 seconds. Stop, and read again the next day.
+- `429 daily_page_limit`, `429 daily_search_limit`, `429 sweep_paused` and `429 daily_limit` are not retried either.
+  `RetryAfter` runs to midnight in Asia/Dhaka, up to 86,400 seconds. Stop, and read again the next day.
 - After a `5xx` or a network error, the client backs off and tries again, up to the `WithMaxRetries` count. Each wait
   is about twice the last, with a random part, and at most 8 seconds.
 - The client never retries a `400`, `401`, `403` or `404`: the same request gets the same answer.
