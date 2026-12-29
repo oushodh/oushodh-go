@@ -78,30 +78,50 @@ func main() {
 `oushodh.NewClient(oushodh.WithAPIKey("oush_..."))` takes the key directly. With no key and no `OUSHODH_API_KEY`,
 `NewClient` returns an error.
 
-| Method                         | Route                          | Returns                      |
-| ------------------------------ | ------------------------------ | ---------------------------- |
-| `Meta(ctx)`                    | `GET /v1/meta`                 | `*Meta`                      |
-| `ListMedicines(ctx, params)`   | `GET /v1/medicines`            | `*Page`                      |
-| `Medicines(ctx, params)`       | `GET /v1/medicines`, each page | `iter.Seq2[Medicine, error]` |
-| `Search(ctx, q, limit)`        | `GET /v1/medicines/search`     | `*SearchResult`              |
-| `SearchWith(ctx, q, params)`   | `GET /v1/medicines/search`     | `*SearchResult`              |
-| `SearchByBarcode(ctx, code, params)` | `GET /v1/medicines/barcode` | `*SearchResult` |
-| `GetMedicine(ctx, ref)`        | `GET /v1/medicines/{ref}`      | `*MedicineDetail`            |
-| `LookupMedicines(ctx, refs)`   | `POST /v1/medicines/lookup`    | `*LookupResult`              |
-| `ListManufacturers(ctx, params)` | `GET /v1/manufacturers`      | `*ManufacturerPage`          |
-| `Manufacturers(ctx, params)`   | `GET /v1/manufacturers`, each page | `iter.Seq2[Manufacturer, error]` |
-| `GetManufacturer(ctx, id)`     | `GET /v1/manufacturers/{id}`   | `*Manufacturer`              |
-| `ImageURL(file)`               | none                           | the picture's address        |
-| `GetImage(ctx, file)`          | `GET /v1/images/{file}`        | the picture's bytes          |
+| Method                               | Route                              | Returns                              |
+| ------------------------------------ | ---------------------------------- | ------------------------------------ |
+| `Meta(ctx)`                          | `GET /v1/meta`                     | `*Meta`                              |
+| `ListMedicines(ctx, params)`         | `GET /v1/medicines`                | `*Page[MedicineCard]`                |
+| `Medicines(ctx, params)`             | `GET /v1/medicines`, each page     | `iter.Seq2[MedicineCard, error]`     |
+| `Search(ctx, q, limit)`              | `GET /v1/medicines/search`         | `*SearchResult[MedicineCard]`        |
+| `SearchWith(ctx, q, params)`         | `GET /v1/medicines/search`         | `*SearchResult[MedicineCard]`        |
+| `SearchByBarcode(ctx, code, params)` | `GET /v1/medicines/barcode`        | `*SearchResult[Medicine]`            |
+| `GetMedicine(ctx, ref)`              | `GET /v1/medicines/{ref}`          | `*MedicineDetail`                    |
+| `LookupMedicines(ctx, refs)`         | `POST /v1/medicines/lookup`        | `*LookupResult`                      |
+| `ListManufacturers(ctx, params)`     | `GET /v1/manufacturers`            | `*Page[ManufacturerCard]`            |
+| `Manufacturers(ctx, params)`         | `GET /v1/manufacturers`, each page | `iter.Seq2[ManufacturerCard, error]` |
+| `GetManufacturer(ctx, id)`           | `GET /v1/manufacturers/{id}`       | `*Manufacturer`                      |
+| `ImageURL(file)`                     | none                               | the picture's address                |
+| `GetImage(ctx, file)`                | `GET /v1/images/{file}`            | the picture's bytes                  |
 
 `Meta` names your account and counts the medicines your plan reads. Call it to check that a key works.
 
 `GetMedicine` takes an ID in any profile, an old ID or a UUID. The answer always carries the medicine's current ID,
 and its `Monograph`.
 
-`ListParams` has `Limit`, `Cursor`, `UpdatedSince`, `Q`, `Generic`, `Form`, `Manufacturer`, `Type` and `DGDAListed`.
-A zero value leaves the option out. `Generic` lists the medicines with that generic name, `Form` those in one dosage form, and `Manufacturer`
-those of one manufacturer ID (`Medicine.Manufacturer.ID`). `Search` takes a
+## Short and whole records
+
+Lists and name search give a short record for each medicine, a `MedicineCard`: `ID`, `UUID`, `ProductName`, `Brand`,
+`Strength`, `DosageForm`, `GenericName`, `Manufacturer`, `Price`, `PricePer`, `ProductImage` and `LastUpdated`. Never
+show `Price` without `PricePer`. A `ManufacturerCard` has `ID`, `Name`, `MedicineType`, `Medicines` and `UpdatedAt`.
+
+`GetMedicine`, `LookupMedicines` and `SearchByBarcode` give whole medicines on every plan. On a paid plan
+`ListMedicinesFull`, `MedicinesFull`, `SearchFull`, `ListManufacturersFull` and `ManufacturersFull` give whole records.
+They take the same params. A free key gets `403 plan_required`.
+
+```go
+result, err := client.SearchFull(ctx, "napa", oushodh.SearchParams{Limit: 5, Expand: "manufacturer"})
+```
+
+A medicine's `Manufacturer` has its `ID` and `Name`; its other fields are `nil`. On a paid plan, `Expand` set to
+`"manufacturer"` gives the whole manufacturer. For one medicine or a lookup, pass it last:
+`client.GetMedicine(ctx, "MED-012933", "manufacturer")`.
+
+## Options and missing values
+
+`ListParams` has `Limit`, `Cursor`, `UpdatedSince`, `Q`, `Generic`, `Form`, `Manufacturer`, `Type`, `DGDAListed` and
+`Expand`. A zero value leaves the option out. `Generic` lists the medicines with that generic name, `Form` those in one
+dosage form, and `Manufacturer` those of one manufacturer ID (`MedicineCard.Manufacturer.ID`). `Search` takes a
 `limit` of 1 to 10, or `0` for the default of 10.
 
 A value no source gives is `null` in the API and `nil` in Go: such fields are pointers. Each model has an `Extra` map
@@ -166,7 +186,7 @@ listed := true
 result, err := client.SearchWith(ctx, "napa", oushodh.SearchParams{Limit: 10, Offset: 10, Type: oushodh.Allopathic, DGDAListed: &listed})
 ```
 
-`Medicine.DisplayBrand` is the brand to show people. It is `Brand` when nothing needed a change.
+`DisplayBrand`, on a whole medicine, is the brand to show people. It is `Brand` when nothing needed a change.
 
 ## Looking up many medicines
 
@@ -210,7 +230,8 @@ for manufacturer, err := range client.Manufacturers(ctx, oushodh.ManufacturerLis
 manufacturer, err := client.GetManufacturer(ctx, 7)
 ```
 
-`Name` is the DGDA register spelling. `Names` lists divisions and other spellings (`Role` is `division` or `name`).
+`Name` is the DGDA register spelling. On the whole record, `Names` lists divisions and other
+spellings (`Role` is `division` or `name`).
 `About` is a short profile, or `nil`; `About.Reviewed` is `false` while no person has checked the text.
 
 ## Keeping a copy in sync
@@ -222,6 +243,7 @@ Copy every medicine once, then fetch only what changed.
    that time, oldest change first.
 
 ```go
+// Short records. On a paid plan, MedicinesFull gives whole ones.
 since := loadLastSync() // the zero time on the first sync
 
 for medicine, err := range client.Medicines(ctx, oushodh.ListParams{Limit: 10, UpdatedSince: since}) {
@@ -248,8 +270,9 @@ saveLastSync(since)
 
 ## Images
 
-`ProductImage` is the address of the medicine's picture, or `nil`. `Images` lists every picture, `ProductImage`
-first. An address under `/v1/images/` is a copy Oushodh keeps. It needs no key, so an `<img>` tag can show it, and it
+`ProductImage` is the address of the medicine's picture, or `nil`. On a whole medicine,
+`Images` lists every picture, `ProductImage` first. An address under `/v1/images/` is a copy Oushodh keeps. It needs no
+key, so an `<img>` tag can show it, and it
 never changes. Any other address belongs to the source, and it can move or be removed.
 
 `GetImage` takes the file name, not the whole address, and sends no key:

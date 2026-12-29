@@ -18,7 +18,29 @@ const (
 	Unani        MedicineType = "unani"
 )
 
-// Medicine is one brand in one strength and dosage form. A value no source gives is nil.
+// MedicineCard is the short record of a medicine that lists and name search give. A value no source gives is nil.
+// Never show Price without PricePer: both are nil when the medicine has a price for each size. GetMedicine has the
+// rest.
+//
+// Extra holds every other field the API sent, by name.
+type MedicineCard struct {
+	ID           string                `json:"id"`
+	UUID         string                `json:"uuid"`
+	ProductName  string                `json:"product_name"`
+	Brand        string                `json:"brand"`
+	Strength     *string               `json:"strength"`
+	DosageForm   *string               `json:"dosage_form"`
+	GenericName  *string               `json:"generic_name"`
+	Manufacturer *MedicineManufacturer `json:"manufacturer"`
+	Price        *float64              `json:"price"`
+	PricePer     *string               `json:"price_per"`
+	ProductImage *string               `json:"product_image"`
+	LastUpdated  time.Time             `json:"last_updated"`
+
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+// Medicine is the whole record of one brand in one strength and dosage form. A value no source gives is nil.
 //
 // Extra holds the fields the API adds after this version of the SDK, by name.
 type Medicine struct {
@@ -27,27 +49,27 @@ type Medicine struct {
 	Brand string `json:"brand"`
 	// DisplayBrand is the brand to show people, such as "Priga" for the brand "Priga 25 Capsule". The API never
 	// sends null: it is Brand when nothing changed. An answer without the field leaves it empty.
-	DisplayBrand  string        `json:"display_brand"`
-	Category      *string       `json:"category"`
-	ProductName   string        `json:"product_name"`
-	ProductImage  *string       `json:"product_image"`
-	Images        []string      `json:"images"`
-	Unit          *string       `json:"unit"`
-	Size          *string       `json:"size"`
-	Price         *float64      `json:"price"`
-	PricePer      *string       `json:"price_per"`
-	PriceSource   *string       `json:"price_source"`
-	UnitPrices    []UnitPrice   `json:"unit_prices"`
-	Prices        Prices        `json:"prices"`
-	DescriptionEN *string       `json:"description_en"`
-	DescriptionBN *string       `json:"description_bn"`
-	DosageForm    *string       `json:"dosage_form"`
-	Strength      *string       `json:"strength"`
-	GenericName   *string       `json:"generic_name"`
-	Manufacturer  *Manufacturer `json:"manufacturer"`
-	LastUpdated   time.Time     `json:"last_updated"`
-	DGDAListed    bool          `json:"dgda_listed"`
-	MedicineType  *MedicineType `json:"medicine_type"`
+	DisplayBrand  string                `json:"display_brand"`
+	Category      *string               `json:"category"`
+	ProductName   string                `json:"product_name"`
+	ProductImage  *string               `json:"product_image"`
+	Images        []string              `json:"images"`
+	Unit          *string               `json:"unit"`
+	Size          *string               `json:"size"`
+	Price         *float64              `json:"price"`
+	PricePer      *string               `json:"price_per"`
+	PriceSource   *string               `json:"price_source"`
+	UnitPrices    []UnitPrice           `json:"unit_prices"`
+	Prices        Prices                `json:"prices"`
+	DescriptionEN *string               `json:"description_en"`
+	DescriptionBN *string               `json:"description_bn"`
+	DosageForm    *string               `json:"dosage_form"`
+	Strength      *string               `json:"strength"`
+	GenericName   *string               `json:"generic_name"`
+	Manufacturer  *MedicineManufacturer `json:"manufacturer"`
+	LastUpdated   time.Time             `json:"last_updated"`
+	DGDAListed    bool                  `json:"dgda_listed"`
+	MedicineType  *MedicineType         `json:"medicine_type"`
 
 	Extra map[string]json.RawMessage `json:"-"`
 }
@@ -131,19 +153,19 @@ type Monograph struct {
 	Extra map[string]json.RawMessage `json:"-"`
 }
 
-// Page is one page of medicines. Next is nil on the last page.
-type Page struct {
-	Items []Medicine `json:"items"`
-	Next  *string    `json:"next"`
-	Total int        `json:"total"`
+// Page is one page of a list. Next is nil on the last page.
+type Page[T any] struct {
+	Items []T     `json:"items"`
+	Next  *string `json:"next"`
+	Total int     `json:"total"`
 
 	Extra map[string]json.RawMessage `json:"-"`
 }
 
 // SearchResult is the best matches, best first, and the count of every match.
-type SearchResult struct {
-	Items []Medicine `json:"items"`
-	Total int        `json:"total"`
+type SearchResult[T any] struct {
+	Items []T `json:"items"`
+	Total int `json:"total"`
 
 	Extra map[string]json.RawMessage `json:"-"`
 }
@@ -185,11 +207,37 @@ type Manufacturer struct {
 	Extra map[string]json.RawMessage `json:"-"`
 }
 
-// ManufacturerPage is one page of manufacturers. Next is nil on the last page.
-type ManufacturerPage struct {
-	Items []Manufacturer `json:"items"`
-	Next  *string        `json:"next"`
-	Total int            `json:"total"`
+// ManufacturerCard is the short record of a manufacturer that lists give. GetManufacturer has the rest.
+//
+// Extra holds every other field the API sent, by name.
+type ManufacturerCard struct {
+	ID           int       `json:"id"`
+	Name         string    `json:"name"`
+	MedicineType *string   `json:"medicine_type"`
+	Medicines    int       `json:"medicines"`
+	UpdatedAt    time.Time `json:"updated_at"`
+
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+// MedicineManufacturer is the manufacturer of a medicine. ID and Name are always there. The other fields are nil
+// unless you asked for the whole manufacturer with Expand "manufacturer", which needs a paid plan.
+type MedicineManufacturer struct {
+	ID                int                `json:"id"`
+	Name              string             `json:"name"`
+	Names             []ManufacturerName `json:"names"`
+	DGDAListed        *bool              `json:"dgda_listed"`
+	Address           *string            `json:"address"`
+	Licence           *string            `json:"licence"`
+	LicenceBio        *string            `json:"licence_bio"`
+	LicenceNonBio     *string            `json:"licence_non_bio"`
+	LicenceValidUntil *string            `json:"licence_valid_until"`
+	DGDAStatus        *string            `json:"dgda_status"`
+	MedicineType      *string            `json:"medicine_type"`
+	Website           *string            `json:"website"`
+	About             *ManufacturerAbout `json:"about"`
+	Medicines         *int               `json:"medicines"`
+	UpdatedAt         *time.Time         `json:"updated_at"`
 
 	Extra map[string]json.RawMessage `json:"-"`
 }
@@ -227,6 +275,12 @@ type Meta struct {
 	LastImport *time.Time `json:"last_import"`
 
 	Extra map[string]json.RawMessage `json:"-"`
+}
+
+func (m *MedicineCard) UnmarshalJSON(data []byte) error {
+	type plain MedicineCard
+
+	return decode(data, (*plain)(m), &m.Extra)
 }
 
 func (m *Medicine) UnmarshalJSON(data []byte) error {
@@ -300,14 +354,14 @@ func (m *Monograph) UnmarshalJSON(data []byte) error {
 	return decode(data, (*plain)(m), &m.Extra)
 }
 
-func (p *Page) UnmarshalJSON(data []byte) error {
-	type plain Page
+func (p *Page[T]) UnmarshalJSON(data []byte) error {
+	type plain Page[T]
 
 	return decode(data, (*plain)(p), &p.Extra)
 }
 
-func (s *SearchResult) UnmarshalJSON(data []byte) error {
-	type plain SearchResult
+func (s *SearchResult[T]) UnmarshalJSON(data []byte) error {
+	type plain SearchResult[T]
 
 	return decode(data, (*plain)(s), &s.Extra)
 }
@@ -330,10 +384,16 @@ func (m *Manufacturer) UnmarshalJSON(data []byte) error {
 	return decode(data, (*plain)(m), &m.Extra)
 }
 
-func (p *ManufacturerPage) UnmarshalJSON(data []byte) error {
-	type plain ManufacturerPage
+func (m *ManufacturerCard) UnmarshalJSON(data []byte) error {
+	type plain ManufacturerCard
 
-	return decode(data, (*plain)(p), &p.Extra)
+	return decode(data, (*plain)(m), &m.Extra)
+}
+
+func (m *MedicineManufacturer) UnmarshalJSON(data []byte) error {
+	type plain MedicineManufacturer
+
+	return decode(data, (*plain)(m), &m.Extra)
 }
 
 func (e *LookupError) UnmarshalJSON(data []byte) error {

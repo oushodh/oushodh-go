@@ -123,9 +123,9 @@ func TestMetaSendsKeyAndUserAgent(t *testing.T) {
 	}
 }
 
-func TestListMedicinesQuery(t *testing.T) {
+func TestListMedicinesFullQuery(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		want := "cursor=abc&limit=500&q=napa+500&updated_since=2026-11-08T09%3A30%3A00Z"
+		want := "cursor=abc&limit=500&q=napa+500&updated_since=2026-11-08T09%3A30%3A00Z&view=full"
 
 		if r.URL.Path != "/v1/medicines" || r.URL.RawQuery != want {
 			t.Errorf("url = %s?%s", r.URL.Path, r.URL.RawQuery)
@@ -136,7 +136,7 @@ func TestListMedicinesQuery(t *testing.T) {
 
 	// A time with a zone and a fraction goes out in UTC, to the second.
 	since := time.Date(2026, 11, 8, 15, 30, 0, 999, time.FixedZone("BST", 6*3600))
-	page, err := client.ListMedicines(context.Background(), ListParams{Limit: 500, Cursor: "abc", UpdatedSince: since, Q: "napa 500"})
+	page, err := client.ListMedicinesFull(context.Background(), ListParams{Limit: 500, Cursor: "abc", UpdatedSince: since, Q: "napa 500"})
 
 	if err != nil {
 		t.Fatal(err)
@@ -171,6 +171,135 @@ func TestListMedicinesQuery(t *testing.T) {
 
 	if m.Prices.Extra != nil {
 		t.Fatalf("prices extra = %v", m.Prices.Extra)
+	}
+}
+
+const cardJSON = `{
+	"id": "MED-012933",
+	"uuid": "01a1ba6f-f4d6-7143-ac84-9376f520eef8",
+	"product_name": "Napa 500 mg Tablet",
+	"brand": "Napa",
+	"strength": "500 mg",
+	"dosage_form": "Tablet",
+	"generic_name": "Paracetamol",
+	"manufacturer": {"id": 7, "name": "Square Pharmaceuticals PLC."},
+	"price": 1.25,
+	"price_per": "unit",
+	"last_updated": "2026-11-09T15:27:34Z"
+}`
+
+func TestListsGiveCards(t *testing.T) {
+	var body, query string
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+
+		fmt.Fprintf(w, `{"items":[%s],"next":null,"total":1}`, body)
+	})
+
+	// The second body is a whole record: a card reads that too.
+	for _, body = range []string{cardJSON, medicineJSON} {
+		page, err := client.ListMedicines(context.Background(), ListParams{})
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		result, err := client.Search(context.Background(), "napa", 0)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, card := range []MedicineCard{page.Items[0], result.Items[0]} {
+			if card.UUID == "" || card.Brand != "Napa" || *card.Strength != "500 mg" || *card.DosageForm != "Tablet" ||
+				card.Price == nil || card.PricePer == nil || card.ProductImage != nil || card.Manufacturer.ID != 7 {
+				t.Fatalf("card = %+v", card)
+			}
+		}
+	}
+
+	if query != "q=napa" {
+		t.Fatalf("query = %q, want no view", query)
+	}
+}
+
+func TestShortManufacturerHasNoFalseDefaults(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, cardJSON)
+	})
+
+	detail, err := client.GetMedicine(context.Background(), "MED-012933")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := detail.Manufacturer
+
+	if m.ID != 7 || m.Name != "Square Pharmaceuticals PLC." || m.DGDAListed != nil || m.Medicines != nil || m.UpdatedAt != nil || m.Names != nil {
+		t.Fatalf("manufacturer = %+v", m)
+	}
+}
+
+func TestFullAndExpandQueries(t *testing.T) {
+	var got string
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Path + "?" + r.URL.RawQuery
+
+		if strings.HasSuffix(r.URL.Path, "/search") || strings.HasSuffix(r.URL.Path, "/lookup") {
+			fmt.Fprintf(w, `{"items":[%s],"total":1}`, medicineJSON)
+
+			return
+		}
+
+		fmt.Fprint(w, medicineJSON)
+	})
+
+	ctx := context.Background()
+	result, err := client.SearchFull(ctx, "napa", SearchParams{Expand: "manufacturer"})
+
+	if err != nil || got != "/v1/medicines/search?expand=manufacturer&q=napa&view=full" {
+		t.Fatalf("url = %s, err = %v", got, err)
+	}
+
+	if m := result.Items[0].Manufacturer; m.DGDAListed == nil || !*m.DGDAListed || m.Medicines == nil || *m.Medicines != 120 {
+		t.Fatalf("manufacturer = %+v", m)
+	}
+
+	if _, err := client.GetMedicine(ctx, "MED-1", "manufacturer"); err != nil || got != "/v1/medicines/MED-1?expand=manufacturer" {
+		t.Fatalf("url = %s, err = %v", got, err)
+	}
+
+	if _, err := client.LookupMedicines(ctx, []string{"MED-1"}, "manufacturer"); err != nil || got != "/v1/medicines/lookup?expand=manufacturer" {
+		t.Fatalf("url = %s, err = %v", got, err)
+	}
+}
+
+func TestMedicinesFullPagesToTheEnd(t *testing.T) {
+	var queries []string
+
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+
+		if len(queries) == 1 {
+			fmt.Fprintf(w, `{"items":[%s],"next":"p2","total":2}`, medicineJSON)
+
+			return
+		}
+
+		fmt.Fprintf(w, `{"items":[%s],"next":null,"total":2}`, medicineJSON)
+	})
+
+	for medicine, err := range client.MedicinesFull(context.Background(), ListParams{Expand: "manufacturer"}) {
+		if err != nil || !medicine.DGDAListed {
+			t.Fatalf("medicine = %+v, err = %v", medicine, err)
+		}
+	}
+
+	if strings.Join(queries, " ") != "expand=manufacturer&view=full cursor=p2&expand=manufacturer&view=full" {
+		t.Fatalf("queries = %v", queries)
 	}
 }
 
@@ -825,7 +954,7 @@ func TestListManufacturersAndPaging(t *testing.T) {
 	})
 
 	since := time.Date(2026, 11, 8, 9, 30, 0, 0, time.UTC)
-	page, err := client.ListManufacturers(context.Background(), ManufacturerListParams{Limit: 1, UpdatedSince: since})
+	page, err := client.ListManufacturersFull(context.Background(), ManufacturerListParams{Limit: 1, UpdatedSince: since})
 
 	if err != nil {
 		t.Fatal(err)
@@ -833,7 +962,7 @@ func TestListManufacturersAndPaging(t *testing.T) {
 
 	m := page.Items[0]
 
-	if queries[0] != "limit=1&updated_since=2026-11-08T09%3A30%3A00Z" || page.Total != 2 || page.Next == nil || *page.Next != "p2" {
+	if queries[0] != "limit=1&updated_since=2026-11-08T09%3A30%3A00Z&view=full" || page.Total != 2 || page.Next == nil || *page.Next != "p2" {
 		t.Fatalf("query = %q, page = %+v", queries[0], page)
 	}
 
