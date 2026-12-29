@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the SDK's version. It goes in the User-Agent header.
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 const (
 	DefaultBaseURL    = "https://api.oushodh.dev"
@@ -90,7 +90,7 @@ func NewClient(opts ...Option) (*Client, error) {
 	return c, nil
 }
 
-// ListParams are the options of ListMedicines and Medicines. A zero value leaves the option out.
+// ListParams are the options of ListMedicines, Medicines and their Full forms. A zero value leaves the option out.
 type ListParams struct {
 	// Limit is the medicines on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
 	Limit int
@@ -105,15 +105,18 @@ type ListParams struct {
 	Generic string
 	// Form keeps only medicines in this dosage form, such as "Tablet".
 	Form string
-	// Manufacturer keeps only medicines of this manufacturer ID (Medicine.Manufacturer.ID). 0 leaves it out.
+	// Manufacturer keeps only medicines of this manufacturer ID (MedicineCard.Manufacturer.ID). 0 leaves it out.
 	Manufacturer int
 	// Type keeps only medicines of this medicine system, such as Herbal. "" leaves it out.
 	Type MedicineType
 	// DGDAListed keeps only medicines on the DGDA register (true) or not on it (false). nil leaves it out.
 	DGDAListed *bool
+	// Expand "manufacturer" gives each medicine's whole manufacturer in place of its ID and name. It needs a paid plan.
+	Expand string
 }
 
-// ManufacturerListParams are the options of ListManufacturers and Manufacturers. A zero value leaves the option out.
+// ManufacturerListParams are the options of ListManufacturers, Manufacturers and their Full
+// forms. A zero value leaves the option out.
 type ManufacturerListParams struct {
 	// Limit is the manufacturers on one page, 1 to 10. The API's default is 10; a bigger number returns 10.
 	Limit int
@@ -125,17 +128,20 @@ type ManufacturerListParams struct {
 
 // Meta returns the account the key belongs to. Use it to check that a key works.
 func (c *Client) Meta(ctx context.Context) (*Meta, error) {
-	var meta Meta
-
-	if err := c.getJSON(ctx, "/v1/meta", nil, &meta); err != nil {
-		return nil, err
-	}
-
-	return &meta, nil
+	return get[Meta](ctx, c, "/v1/meta", nil)
 }
 
-// ListMedicines returns one page of medicines, in the order of their permanent number.
-func (c *Client) ListMedicines(ctx context.Context, params ListParams) (*Page, error) {
+// ListMedicines returns one page of medicines as short records, in the order of their permanent number.
+func (c *Client) ListMedicines(ctx context.Context, params ListParams) (*Page[MedicineCard], error) {
+	return get[Page[MedicineCard]](ctx, c, "/v1/medicines", params.query())
+}
+
+// ListMedicinesFull is ListMedicines with whole records. It needs a paid plan: a free key gets ErrPlanRequired.
+func (c *Client) ListMedicinesFull(ctx context.Context, params ListParams) (*Page[Medicine], error) {
+	return get[Page[Medicine]](ctx, c, "/v1/medicines", full(params.query()))
+}
+
+func (params ListParams) query() url.Values {
 	query := url.Values{}
 
 	if params.Limit > 0 {
@@ -174,49 +180,39 @@ func (c *Client) ListMedicines(ctx context.Context, params ListParams) (*Page, e
 		query.Set("dgda_listed", strconv.FormatBool(*params.DGDAListed))
 	}
 
-	var page Page
-
-	if err := c.getJSON(ctx, "/v1/medicines", query, &page); err != nil {
-		return nil, err
+	if params.Expand != "" {
+		query.Set("expand", params.Expand)
 	}
 
-	return &page, nil
+	return query
 }
 
-// Medicines returns every medicine, page after page to the end. It stops at the first error and yields it.
-func (c *Client) Medicines(ctx context.Context, params ListParams) iter.Seq2[Medicine, error] {
-	return func(yield func(Medicine, error) bool) {
-		for {
-			page, err := c.ListMedicines(ctx, params)
+// Medicines returns every medicine as a short record, page after page to the end. It stops at the first error and
+// yields it.
+func (c *Client) Medicines(ctx context.Context, params ListParams) iter.Seq2[MedicineCard, error] {
+	return all(params.Cursor, func(cursor string) (*Page[MedicineCard], error) {
+		params.Cursor = cursor
 
-			if err != nil {
-				yield(Medicine{}, err)
-
-				return
-			}
-
-			for _, medicine := range page.Items {
-				if !yield(medicine, nil) {
-					return
-				}
-			}
-
-			if page.Next == nil {
-				return
-			}
-
-			params.Cursor = *page.Next
-		}
-	}
+		return c.ListMedicines(ctx, params)
+	})
 }
 
-// Search returns the best matches for a person typing a name, best match first. limit is 1 to 10; 0 leaves
+// MedicinesFull is Medicines with whole records. It needs a paid plan: a free key gets ErrPlanRequired.
+func (c *Client) MedicinesFull(ctx context.Context, params ListParams) iter.Seq2[Medicine, error] {
+	return all(params.Cursor, func(cursor string) (*Page[Medicine], error) {
+		params.Cursor = cursor
+
+		return c.ListMedicinesFull(ctx, params)
+	})
+}
+
+// Search returns the best matches for a person typing a name, as short records, best match first. limit is 1 to 10; 0 leaves
 // it to the API's default of 10. For paging and filters, use SearchWith.
-func (c *Client) Search(ctx context.Context, q string, limit int) (*SearchResult, error) {
+func (c *Client) Search(ctx context.Context, q string, limit int) (*SearchResult[MedicineCard], error) {
 	return c.SearchWith(ctx, q, SearchParams{Limit: limit})
 }
 
-// SearchParams are the options of SearchWith. A zero value leaves the option out.
+// SearchParams are the options of SearchWith and SearchFull. A zero value leaves the option out.
 type SearchParams struct {
 	// Limit is the most medicines to return, 1 to 10. The API's default is 10; a bigger number returns 10.
 	Limit int
@@ -224,16 +220,27 @@ type SearchParams struct {
 	Offset int
 	// Form keeps only medicines in this dosage form, such as "Tablet".
 	Form string
-	// Manufacturer keeps only medicines of this manufacturer ID (Medicine.Manufacturer.ID). 0 leaves it out.
+	// Manufacturer keeps only medicines of this manufacturer ID (MedicineCard.Manufacturer.ID). 0 leaves it out.
 	Manufacturer int
 	// Type keeps only medicines of this medicine system, such as Herbal. "" leaves it out.
 	Type MedicineType
 	// DGDAListed keeps only medicines on the DGDA register (true) or not on it (false). nil leaves it out.
 	DGDAListed *bool
+	// Expand "manufacturer" gives each medicine's whole manufacturer in place of its ID and name. It needs a paid plan.
+	Expand string
 }
 
 // SearchWith is Search with paging and filters. Page on by adding Limit to Offset.
-func (c *Client) SearchWith(ctx context.Context, q string, params SearchParams) (*SearchResult, error) {
+func (c *Client) SearchWith(ctx context.Context, q string, params SearchParams) (*SearchResult[MedicineCard], error) {
+	return get[SearchResult[MedicineCard]](ctx, c, "/v1/medicines/search", params.query(q))
+}
+
+// SearchFull is SearchWith with whole records. It needs a paid plan: a free key gets ErrPlanRequired.
+func (c *Client) SearchFull(ctx context.Context, q string, params SearchParams) (*SearchResult[Medicine], error) {
+	return get[SearchResult[Medicine]](ctx, c, "/v1/medicines/search", full(params.query(q)))
+}
+
+func (params SearchParams) query(q string) url.Values {
 	query := url.Values{"q": {q}}
 
 	if params.Limit > 0 {
@@ -260,13 +267,11 @@ func (c *Client) SearchWith(ctx context.Context, q string, params SearchParams) 
 		query.Set("dgda_listed", strconv.FormatBool(*params.DGDAListed))
 	}
 
-	var result SearchResult
-
-	if err := c.getJSON(ctx, "/v1/medicines/search", query, &result); err != nil {
-		return nil, err
+	if params.Expand != "" {
+		query.Set("expand", params.Expand)
 	}
 
-	return &result, nil
+	return query
 }
 
 // BarcodeSearchParams are the optional exact barcode search parameters.
@@ -276,8 +281,9 @@ type BarcodeSearchParams struct {
 	Expand string
 }
 
-// SearchByBarcode finds exact GTIN matches. The API validates the check digit and returns reviewed package matches only.
-func (c *Client) SearchByBarcode(ctx context.Context, code string, params BarcodeSearchParams) (*SearchResult, error) {
+// SearchByBarcode finds exact GTIN matches. The API validates the check digit and returns reviewed package matches only,
+// always as whole records.
+func (c *Client) SearchByBarcode(ctx context.Context, code string, params BarcodeSearchParams) (*SearchResult[Medicine], error) {
 	query := url.Values{"code": {code}}
 
 	if params.Limit > 0 {
@@ -290,30 +296,20 @@ func (c *Client) SearchByBarcode(ctx context.Context, code string, params Barcod
 		query.Set("expand", params.Expand)
 	}
 
-	var result SearchResult
-	if err := c.getJSON(ctx, "/v1/medicines/barcode", query, &result); err != nil {
-		return nil, err
-	}
-
-	return &result, nil
+	return get[SearchResult[Medicine]](ctx, c, "/v1/medicines/barcode", query)
 }
 
 // GetMedicine returns one medicine by its ID in any profile, an old ID, or its UUID. The answer always
-// carries the medicine's current ID.
-func (c *Client) GetMedicine(ctx context.Context, ref string) (*MedicineDetail, error) {
-	var detail MedicineDetail
-
-	if err := c.getJSON(ctx, "/v1/medicines/"+url.PathEscape(ref), nil, &detail); err != nil {
-		return nil, err
-	}
-
-	return &detail, nil
+// carries the medicine's current ID. Pass "manufacturer" as expand for the whole manufacturer, on a paid plan.
+func (c *Client) GetMedicine(ctx context.Context, ref string, expand ...string) (*MedicineDetail, error) {
+	return get[MedicineDetail](ctx, c, "/v1/medicines/"+url.PathEscape(ref), expandQuery(expand))
 }
 
 // LookupMedicines returns up to 10 medicines by ID in one call: IDs in any profile, old IDs or UUIDs. Items keep
 // the order of refs. A ref that names no medicine has a nil Medicine and an Error. Each ref counts as one request
-// against your minute and month. The answer leaves out the monograph; use GetMedicine for that.
-func (c *Client) LookupMedicines(ctx context.Context, refs []string) (*LookupResult, error) {
+// against your minute and month. The answer leaves out the monograph; use GetMedicine for that. Pass
+// "manufacturer" as expand for each whole manufacturer, on a paid plan.
+func (c *Client) LookupMedicines(ctx context.Context, refs []string, expand ...string) (*LookupResult, error) {
 	payload, err := json.Marshal(struct {
 		Refs []string `json:"refs"`
 	}{refs})
@@ -327,7 +323,7 @@ func (c *Client) LookupMedicines(ctx context.Context, refs []string) (*LookupRes
 		payload = []byte(`{"refs":[]}`)
 	}
 
-	body, err := c.do(ctx, http.MethodPost, "/v1/medicines/lookup", nil, payload, true)
+	body, err := c.do(ctx, http.MethodPost, "/v1/medicines/lookup", expandQuery(expand), payload, true)
 
 	if err != nil {
 		return nil, err
@@ -342,8 +338,17 @@ func (c *Client) LookupMedicines(ctx context.Context, refs []string) (*LookupRes
 	return &result, nil
 }
 
-// ListManufacturers returns one page of manufacturers that have at least one medicine, in ID order.
-func (c *Client) ListManufacturers(ctx context.Context, params ManufacturerListParams) (*ManufacturerPage, error) {
+// ListManufacturers returns one page of manufacturers that have at least one medicine, as short records in ID order.
+func (c *Client) ListManufacturers(ctx context.Context, params ManufacturerListParams) (*Page[ManufacturerCard], error) {
+	return get[Page[ManufacturerCard]](ctx, c, "/v1/manufacturers", params.query())
+}
+
+// ListManufacturersFull is ListManufacturers with whole records.
+func (c *Client) ListManufacturersFull(ctx context.Context, params ManufacturerListParams) (*Page[Manufacturer], error) {
+	return get[Page[Manufacturer]](ctx, c, "/v1/manufacturers", full(params.query()))
+}
+
+func (params ManufacturerListParams) query() url.Values {
 	query := url.Values{}
 
 	if params.Limit > 0 {
@@ -358,51 +363,31 @@ func (c *Client) ListManufacturers(ctx context.Context, params ManufacturerListP
 		query.Set("updated_since", params.UpdatedSince.UTC().Format("2006-01-02T15:04:05Z"))
 	}
 
-	var page ManufacturerPage
-
-	if err := c.getJSON(ctx, "/v1/manufacturers", query, &page); err != nil {
-		return nil, err
-	}
-
-	return &page, nil
+	return query
 }
 
-// Manufacturers returns every manufacturer, page after page to the end. It stops at the first error and yields it.
-func (c *Client) Manufacturers(ctx context.Context, params ManufacturerListParams) iter.Seq2[Manufacturer, error] {
-	return func(yield func(Manufacturer, error) bool) {
-		for {
-			page, err := c.ListManufacturers(ctx, params)
+// Manufacturers returns every manufacturer as a short record, page after page to the end. It stops at the first
+// error and yields it.
+func (c *Client) Manufacturers(ctx context.Context, params ManufacturerListParams) iter.Seq2[ManufacturerCard, error] {
+	return all(params.Cursor, func(cursor string) (*Page[ManufacturerCard], error) {
+		params.Cursor = cursor
 
-			if err != nil {
-				yield(Manufacturer{}, err)
+		return c.ListManufacturers(ctx, params)
+	})
+}
 
-				return
-			}
+// ManufacturersFull is Manufacturers with whole records.
+func (c *Client) ManufacturersFull(ctx context.Context, params ManufacturerListParams) iter.Seq2[Manufacturer, error] {
+	return all(params.Cursor, func(cursor string) (*Page[Manufacturer], error) {
+		params.Cursor = cursor
 
-			for _, manufacturer := range page.Items {
-				if !yield(manufacturer, nil) {
-					return
-				}
-			}
-
-			if page.Next == nil {
-				return
-			}
-
-			params.Cursor = *page.Next
-		}
-	}
+		return c.ListManufacturersFull(ctx, params)
+	})
 }
 
 // GetManufacturer returns one manufacturer by its ID, the ID of a medicine's Manufacturer.
 func (c *Client) GetManufacturer(ctx context.Context, id int) (*Manufacturer, error) {
-	var manufacturer Manufacturer
-
-	if err := c.getJSON(ctx, "/v1/manufacturers/"+strconv.Itoa(id), nil, &manufacturer); err != nil {
-		return nil, err
-	}
-
-	return &manufacturer, nil
+	return get[Manufacturer](ctx, c, "/v1/manufacturers/"+strconv.Itoa(id), nil)
 }
 
 // ImageURL returns the address of a picture, as product_image gives it. It needs no key.
@@ -415,18 +400,64 @@ func (c *Client) GetImage(ctx context.Context, file string) ([]byte, error) {
 	return c.do(ctx, http.MethodGet, "/v1/images/"+url.PathEscape(file), nil, nil, false)
 }
 
-func (c *Client) getJSON(ctx context.Context, path string, query url.Values, v any) error {
+func full(query url.Values) url.Values {
+	query.Set("view", "full")
+
+	return query
+}
+
+func expandQuery(expand []string) url.Values {
+	if len(expand) == 0 {
+		return nil
+	}
+
+	return url.Values{"expand": {strings.Join(expand, ",")}}
+}
+
+func all[T any](cursor string, list func(cursor string) (*Page[T], error)) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		next := cursor
+
+		for {
+			page, err := list(next)
+
+			if err != nil {
+				var zero T
+
+				yield(zero, err)
+
+				return
+			}
+
+			for _, item := range page.Items {
+				if !yield(item, nil) {
+					return
+				}
+			}
+
+			if page.Next == nil {
+				return
+			}
+
+			next = *page.Next
+		}
+	}
+}
+
+func get[T any](ctx context.Context, c *Client, path string, query url.Values) (*T, error) {
 	body, err := c.do(ctx, http.MethodGet, path, query, nil, true)
 
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	if err := json.Unmarshal(body, v); err != nil {
-		return fmt.Errorf("oushodh: the answer is not the JSON expected: %w", err)
+	var v T
+
+	if err := json.Unmarshal(body, &v); err != nil {
+		return nil, fmt.Errorf("oushodh: the answer is not the JSON expected: %w", err)
 	}
 
-	return nil
+	return &v, nil
 }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, payload []byte, auth bool) ([]byte, error) {

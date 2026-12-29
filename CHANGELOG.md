@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (29 Dec, 2026)
+
+- **Breaking:** `ListMedicines`, `Medicines`, `Search` and `SearchWith` give the new `MedicineCard`, and `ListManufacturers` and `Manufacturers` the new `ManufacturerCard`: the short records the API sends by default. API spec 1.20.0.
+- **Breaking:** `Page` and `SearchResult` take the type of their items, such as `Page[MedicineCard]`. `Page[ManufacturerCard]` replaces `ManufacturerPage`.
+- **Breaking:** `Medicine.Manufacturer` is a `*MedicineManufacturer`. `ID` and `Name` are always there. The other fields are nil when the API sent none, so `DGDAListed` no longer reads false, nor `Medicines` 0.
+- Added `ListMedicinesFull`, `MedicinesFull`, `SearchFull`, `ListManufacturersFull` and `ManufacturersFull` for whole records, on a paid plan.
+- Added `Expand` to `ListParams` and `SearchParams`, and an optional `expand` argument to `GetMedicine` and `LookupMedicines`. `"manufacturer"` gives the whole manufacturer, on a paid plan.
+
+How to upgrade: `Brand`, `Strength`, `DosageForm`, `Price`, `PricePer`, `ProductImage` and the IDs are on the card.
+For more, get one medicine with `GetMedicine`, or call the `Full` method on a paid plan.
 
 - `ErrDailyLimit` also matches `daily_search_limit`: a free or test key reached its searches for the day. It is not retried.
 - Docs: the barcode call is in the list of methods, and the README says manufacturers.
